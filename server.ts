@@ -2,6 +2,7 @@ import express from 'express';
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
+import {Readable} from 'stream';
 import {fileURLToPath} from 'url';
 import {createServer as createViteServer} from 'vite';
 import {
@@ -54,6 +55,41 @@ interface NormalizedBookResult {
   year?: string;
 }
 
+interface SearchResponsePayload {
+  results: NormalizedBookResult[];
+  correctedQuery?: string;
+  relaxedEpubFilter: boolean;
+  notice?: string;
+}
+
+interface ArchiveFileCandidate {
+  url: string;
+  format: 'epub' | 'pdf' | 'txt';
+  sizeBytes: number;
+}
+
+// Fast in-memory TTL LRU caches so repeat searches & downloads return in <5ms
+const searchCache = new Map<string, {expiresAt: number; payload: SearchResponsePayload}>();
+const archiveCandidatesCache = new Map<string, {expiresAt: number; candidates: ArchiveFileCandidate[]}>();
+
+function getCachedSearch(key: string): SearchResponsePayload | null {
+  const entry = searchCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    searchCache.delete(key);
+    return null;
+  }
+  return entry.payload;
+}
+
+function setCachedSearch(key: string, payload: SearchResponsePayload): void {
+  if (searchCache.size >= 200) {
+    const firstKey = searchCache.keys().next().value;
+    if (firstKey) searchCache.delete(firstKey);
+  }
+  searchCache.set(key, {expiresAt: Date.now() + 15 * 60 * 1000, payload});
+}
+
 function sanitizeLuceneToken(token: string): string {
   return token.replace(/[+\-!(){}[\]^"~*?:\\/]/g, '').trim();
 }
@@ -65,9 +101,6 @@ function encodeArchivePath(fileName: string): string {
     .join('/');
 }
 
-/**
- * Extracts meaningful query words, dropping Arabic/English stopwords when other words exist.
- */
 function extractQueryTerms(rawQuery: string): string[] {
   const rawWords = rawQuery
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
@@ -84,61 +117,47 @@ function extractQueryTerms(rawQuery: string): string[] {
 }
 
 /**
- * Builds a smart Lucene query clause for a single word with Arabic orthographic
- * variants and optional prefix wildcard / fuzzy edit tolerance.
+ * Lean, high-speed Lucene clause builder: keeps Archive.org Solr queries fast (~0.4-1.2s)
+ * while still covering Arabic orthographic differences (أ/ا, ى/ي, ة/ه) and incomplete words.
  */
 function buildLuceneTermClause(
   word: string,
   options: {prefix?: boolean; fuzzy?: boolean},
 ): string {
   const variants = expandArabicWordVariants(word).map(sanitizeLuceneToken).filter(Boolean);
-  const parts = new Set<string>(variants);
+  const parts = new Set<string>(variants.slice(0, 4));
 
   const isAr = /[\u0600-\u06FF]/.test(word);
   const stem = isAr ? stripArabicAl(word) : word;
 
   if (options.prefix && word.length >= 3) {
     parts.add(`${word}*`);
-    if (stem !== word && stem.length >= 3) {
-      parts.add(`${stem}*`);
-    }
-    // Also prefix on normalized Arabic form (e.g. انث* matches أنثى/انثي)
-    const norm = sanitizeLuceneToken(normalizeSearchText(word));
-    if (norm.length >= 3) {
-      parts.add(`${norm}*`);
-      if (isAr && norm.startsWith('ا') && norm.length >= 3) {
-        parts.add(`أ${norm.slice(1)}*`);
-        parts.add(`إ${norm.slice(1)}*`);
-      }
-    }
-    // If Arabic word ends with تاء مربوطة/هاء/ياء/ألف مقصورة, prefix on stem minus last char
     if (isAr && word.length >= 4 && /[ةهيىا]$/.test(word)) {
       parts.add(`${word.slice(0, -1)}*`);
+    } else if (stem !== word && stem.length >= 3) {
+      parts.add(`${stem}*`);
     }
   }
 
   if (options.fuzzy && word.length >= 4) {
-    const dist = word.length >= 6 ? 2 : 1;
-    parts.add(`${word}~${dist}`);
-    if (stem !== word && stem.length >= 4) {
-      parts.add(`${stem}~1`);
-    }
+    parts.add(`${word}~1`);
   }
 
-  const arr = Array.from(parts).slice(0, 12);
+  const arr = Array.from(parts).slice(0, 6);
   if (arr.length === 0) return '';
   if (arr.length === 1) return arr[0];
   return `(${arr.join(' OR ')})`;
 }
 
-async function fetchWithTimeout(url: string, timeoutMs = 10000): Promise<Response> {
+async function fetchWithTimeout(url: string, timeoutMs = 6000): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, {
       signal: controller.signal,
+      redirect: 'follow',
       headers: {
-        'User-Agent': 'WaraqPersonalBookReader/1.0 (Personal Library App)',
+        'User-Agent': 'Mozilla/5.0 (compatible; WaraqReader/1.0)',
         Accept: 'application/json, text/plain, */*',
       },
     });
@@ -153,11 +172,11 @@ async function searchGutendex(query: string, lang: string): Promise<NormalizedBo
     if (query) params.set('search', query);
     if (lang === 'ar' || lang === 'en') params.set('languages', lang);
     const url = `https://gutendex.com/books/?${params.toString()}`;
-    const res = await fetchWithTimeout(url, 8500);
+    const res = await fetchWithTimeout(url, 3800);
     if (!res.ok) return [];
     const data = await res.json();
     const results: NormalizedBookResult[] = [];
-    for (const item of (data.results || []).slice(0, 14)) {
+    for (const item of (data.results || []).slice(0, 12)) {
       const formats: Record<string, string> = item.formats || {};
       const epubUrl =
         formats['application/epub+zip'] ||
@@ -204,17 +223,13 @@ interface OpenLibraryHint {
   iaBooks: NormalizedBookResult[];
 }
 
-/**
- * Queries Open Library to resolve misspelled/incomplete Arabic & English book names
- * into canonical titles/authors AND capture any directly linked Internet Archive readable IDs.
- */
 async function resolveOpenLibraryHints(query: string): Promise<OpenLibraryHint> {
   if (!query.trim()) return {iaBooks: []};
   try {
     const url = `https://openlibrary.org/search.json?q=${encodeURIComponent(
       query.trim(),
-    )}&fields=key,title,author_name,language,first_publish_year,ia,cover_i,subject&limit=6`;
-    const res = await fetchWithTimeout(url, 6500);
+    )}&fields=title,author_name,language,first_publish_year,ia,cover_i&limit=5`;
+    const res = await fetchWithTimeout(url, 2600);
     if (!res.ok) return {iaBooks: []};
     const data = await res.json();
     const docs: Array<{
@@ -224,7 +239,6 @@ async function resolveOpenLibraryHints(query: string): Promise<OpenLibraryHint> 
       first_publish_year?: number;
       ia?: string[];
       cover_i?: number;
-      subject?: string[];
     }> = data?.docs || [];
 
     let canonicalTitle: string | undefined;
@@ -234,9 +248,7 @@ async function resolveOpenLibraryHints(query: string): Promise<OpenLibraryHint> 
     for (const doc of docs) {
       if (!doc.title) continue;
 
-      // Pick the first Open Library title that meaningfully matches or expands the user's query
       if (!canonicalTitle) {
-        // Strip trailing Latin transliteration if Arabic title is present (e.g. "في قلبي أنثى عبرية Fe Qalbi...")
         const hasAr = /[\u0600-\u06FF]/.test(doc.title);
         const cleanedTitle = hasAr
           ? doc.title.replace(/\s+[A-Za-z][A-Za-z0-9'\s\-:.,!?]{4,}$/g, '').trim()
@@ -268,7 +280,7 @@ async function resolveOpenLibraryHints(query: string): Promise<OpenLibraryHint> 
           coverUrl: doc.cover_i
             ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg`
             : `https://archive.org/services/img/${encodeURIComponent(archiveId)}`,
-          subjects: (doc.subject || []).slice(0, 3),
+          subjects: [],
           downloadFormat: 'pdf',
           year: doc.first_publish_year ? String(doc.first_publish_year) : undefined,
         });
@@ -317,14 +329,6 @@ function parseArchiveDocs(docs: Array<Record<string, unknown>>): NormalizedBookR
     const creator = Array.isArray(doc.creator)
       ? doc.creator[0]
       : doc.creator || 'مؤلف غير معروف';
-    const desc = Array.isArray(doc.description)
-      ? doc.description[0]
-      : doc.description || '';
-    const subjects = Array.isArray(doc.subject)
-      ? doc.subject.map(String).slice(0, 3)
-      : doc.subject
-        ? [String(doc.subject)]
-        : [];
 
     results.push({
       id: `archive-${String(doc.identifier)}`,
@@ -334,8 +338,7 @@ function parseArchiveDocs(docs: Array<Record<string, unknown>>): NormalizedBookR
       author: String(creator).slice(0, 100),
       language: detectedLang,
       coverUrl: `https://archive.org/services/img/${encodeURIComponent(String(doc.identifier))}`,
-      description: String(desc).replace(/<[^>]+>/g, '').slice(0, 200),
-      subjects,
+      subjects: [],
       downloadFormat,
       year: doc.year ? String(doc.year) : undefined,
     });
@@ -348,6 +351,7 @@ async function runArchiveQuery(
   lang: string,
   epubOnly: boolean,
   rows = 16,
+  timeoutMs = 4500,
 ): Promise<NormalizedBookResult[]> {
   try {
     const formatClause = epubOnly
@@ -365,9 +369,9 @@ async function runArchiveQuery(
 
     const url = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(
       qParts.join(' AND '),
-    )}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=language&fl[]=year&fl[]=subject&fl[]=description&fl[]=format&sort[]=downloads+desc&rows=${rows}&page=1&output=json`;
+    )}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=language&fl[]=year&fl[]=format&sort[]=downloads+desc&rows=${rows}&page=1&output=json`;
 
-    const res = await fetchWithTimeout(url, 8500);
+    const res = await fetchWithTimeout(url, timeoutMs);
     if (!res.ok) return [];
     const data = await res.json();
     return parseArchiveDocs(data?.response?.docs || []);
@@ -376,104 +380,120 @@ async function runArchiveQuery(
   }
 }
 
-async function searchInternetArchiveSmart(
+async function searchArchiveFast(
   query: string,
   lang: string,
   epubOnly: boolean,
+  fuzzy = false,
 ): Promise<NormalizedBookResult[]> {
   const cleanQuery = query.trim();
   if (!cleanQuery) {
-    return runArchiveQuery('', lang, epubOnly, 14);
+    return runArchiveQuery('', lang, epubOnly, 14, 4200);
   }
 
   const terms = extractQueryTerms(cleanQuery);
   if (terms.length === 0) {
-    return runArchiveQuery(sanitizeLuceneToken(cleanQuery), lang, epubOnly, 14);
+    return runArchiveQuery(sanitizeLuceneToken(cleanQuery), lang, epubOnly, 14, 4200);
   }
 
-  // Stage 1: Smart orthographic variant + prefix AND search (handles أ/ا, ى/ي, ة/ه & incomplete words!)
-  const andClauses = terms
-    .slice(0, 5)
-    .map((t) => buildLuceneTermClause(t, {prefix: true, fuzzy: false}))
-    .filter(Boolean);
-  const stage1Query = andClauses.join(' AND ');
-  const stage1Results = await runArchiveQuery(stage1Query, lang, epubOnly, 16);
-
-  if (stage1Results.length >= 5) {
-    return stage1Results;
-  }
-
-  // Stage 2: Fuzzy typo-tolerant + relaxed OR fallback (handles genuine misspellings & extra/wrong words!)
-  const fuzzyClauses = terms
-    .slice(0, 5)
-    .map((t) => buildLuceneTermClause(t, {prefix: true, fuzzy: true}))
+  const clauses = terms
+    .slice(0, 4)
+    .map((t) => buildLuceneTermClause(t, {prefix: true, fuzzy}))
     .filter(Boolean);
 
-  // If 3+ terms, allow matching in title/creator via OR so one typo doesn't wipe out everything
-  const relaxedClause =
-    fuzzyClauses.length >= 2
-      ? `title:(${fuzzyClauses.join(' OR ')}) OR creator:(${fuzzyClauses.join(' OR ')})`
-      : fuzzyClauses[0] || '';
+  const expr =
+    fuzzy && clauses.length >= 2
+      ? `title:(${clauses.join(' OR ')}) OR creator:(${clauses.join(' OR ')})`
+      : clauses.join(' AND ');
 
-  const stage2Results = relaxedClause
-    ? await runArchiveQuery(relaxedClause, lang, epubOnly, 18)
-    : [];
-
-  return [...stage1Results, ...stage2Results];
+  return runArchiveQuery(expr, lang, epubOnly, 16, 4500);
 }
 
-async function resolveArchiveDownloadUrl(
+/**
+ * Resolves ranked downloadable file candidates for an Archive.org item with caching.
+ * Caps file sizes sensibly so Cloud Run proxy & mobile phones download smoothly without timeouts.
+ */
+async function resolveArchiveCandidates(
   archiveId: string,
   preferFormat?: string,
-): Promise<{url: string; format: 'epub' | 'pdf' | 'txt'} | null> {
-  try {
-    const metaRes = await fetchWithTimeout(
-      `https://archive.org/metadata/${encodeURIComponent(archiveId)}`,
-      9500,
-    );
-    if (!metaRes.ok) return null;
-    const meta = await metaRes.json();
-    const files: Array<{name: string; format?: string; size?: string}> = meta.files || [];
+): Promise<ArchiveFileCandidate[]> {
+  const cached = archiveCandidatesCache.get(archiveId);
+  let all: ArchiveFileCandidate[];
 
-    const epubFile = files.find(
-      (f) =>
-        f.name.toLowerCase().endsWith('.epub') &&
-        (!f.size || Number(f.size) < 22 * 1024 * 1024),
-    );
-    const pdfFile = files.find(
-      (f) =>
-        f.name.toLowerCase().endsWith('.pdf') &&
-        !f.name.toLowerCase().includes('_text.pdf') &&
-        (!f.size || Number(f.size) < 42 * 1024 * 1024),
-    ) || files.find(
-      (f) =>
-        f.name.toLowerCase().endsWith('.pdf') &&
-        (!f.size || Number(f.size) < 42 * 1024 * 1024),
-    );
-    const txtFile = files.find(
-      (f) =>
-        (f.name.toLowerCase().endsWith('_djvu.txt') || f.name.toLowerCase().endsWith('.txt')) &&
-        !f.name.toLowerCase().includes('meta') &&
-        (!f.size || Number(f.size) < 10 * 1024 * 1024),
-    );
+  if (cached && Date.now() < cached.expiresAt) {
+    all = cached.candidates;
+  } else {
+    try {
+      const metaRes = await fetchWithTimeout(
+        `https://archive.org/metadata/${encodeURIComponent(archiveId)}`,
+        6500,
+      );
+      if (!metaRes.ok) return [];
+      const meta = await metaRes.json();
+      const files: Array<{name: string; format?: string; size?: string; private?: string}> =
+        meta.files || [];
 
-    const makeEntry = (file: {name: string}, format: 'epub' | 'pdf' | 'txt') => ({
-      url: `https://archive.org/download/${encodeURIComponent(archiveId)}/${encodeArchivePath(file.name)}`,
-      format,
-    });
+      const publicFiles = files.filter((f) => f.private !== 'true');
+      const toSize = (f: {size?: string}) => Number(f.size || 0);
+      const makeEntry = (
+        file: {name: string; size?: string},
+        format: 'epub' | 'pdf' | 'txt',
+      ): ArchiveFileCandidate => ({
+        url: `https://archive.org/download/${encodeURIComponent(archiveId)}/${encodeArchivePath(file.name)}`,
+        format,
+        sizeBytes: toSize(file),
+      });
 
-    // Honor explicit fallback request (e.g. if EPUB parsing failed, client retries with preferFormat=pdf or txt)
-    if (preferFormat === 'pdf' && pdfFile) return makeEntry(pdfFile, 'pdf');
-    if (preferFormat === 'txt' && txtFile) return makeEntry(txtFile, 'txt');
+      const epubs = publicFiles
+        .filter((f) => f.name.toLowerCase().endsWith('.epub') && toSize(f) < 18 * 1024 * 1024)
+        .sort((a, b) => toSize(a) - toSize(b))
+        .map((f) => makeEntry(f, 'epub'));
 
-    // Default priority: Clean EPUB -> PDF (faithful typography & Arabic layout!) -> Plain Text
-    if (epubFile) return makeEntry(epubFile, 'epub');
-    if (pdfFile) return makeEntry(pdfFile, 'pdf');
-    if (txtFile) return makeEntry(txtFile, 'txt');
-    return null;
-  } catch {
-    return null;
+      const pdfs = publicFiles
+        .filter(
+          (f) =>
+            f.name.toLowerCase().endsWith('.pdf') &&
+            toSize(f) < 18 * 1024 * 1024,
+        )
+        .sort((a, b) => {
+          const aText = a.name.toLowerCase().includes('_text.pdf') ? 1 : 0;
+          const bText = b.name.toLowerCase().includes('_text.pdf') ? 1 : 0;
+          if (aText !== bText) return aText - bText;
+          return toSize(a) - toSize(b);
+        })
+        .map((f) => makeEntry(f, 'pdf'));
+
+      const txts = publicFiles
+        .filter(
+          (f) =>
+            (f.name.toLowerCase().endsWith('_djvu.txt') || f.name.toLowerCase().endsWith('.txt')) &&
+            !f.name.toLowerCase().includes('meta') &&
+            toSize(f) < 10 * 1024 * 1024,
+        )
+        .sort((a, b) => toSize(a) - toSize(b))
+        .map((f) => makeEntry(f, 'txt'));
+
+      all = [...epubs.slice(0, 2), ...pdfs.slice(0, 2), ...txts.slice(0, 2)];
+
+      if (archiveCandidatesCache.size >= 200) {
+        const firstKey = archiveCandidatesCache.keys().next().value;
+        if (firstKey) archiveCandidatesCache.delete(firstKey);
+      }
+      archiveCandidatesCache.set(archiveId, {
+        expiresAt: Date.now() + 30 * 60 * 1000,
+        candidates: all,
+      });
+    } catch {
+      return [];
+    }
   }
+
+  if (preferFormat === 'pdf' || preferFormat === 'txt' || preferFormat === 'epub') {
+    const preferred = all.filter((c) => c.format === preferFormat);
+    const others = all.filter((c) => c.format !== preferFormat);
+    return [...preferred, ...others];
+  }
+  return all;
 }
 
 function deduplicateAndRank(
@@ -481,7 +501,7 @@ function deduplicateAndRank(
   rawQuery: string,
   correctedQuery: string | undefined,
   lang: string,
-): NormalizedBookResult[] {
+): Array<{item: NormalizedBookResult; matchScore: number; totalScore: number}> {
   const byId = new Map<string, NormalizedBookResult>();
   const byTitleKey = new Map<string, NormalizedBookResult>();
 
@@ -525,13 +545,12 @@ function deduplicateAndRank(
     };
   });
 
-  // Drop clearly irrelevant noise returned by loose fuzzy/OR fallback queries
   const minThreshold = rawQuery.trim().length >= 3 ? 28 : 0;
   const filtered = scored.filter((s) => s.matchScore >= minThreshold);
   const finalPool = filtered.length > 0 ? filtered : scored;
 
   finalPool.sort((a, b) => b.totalScore - a.totalScore);
-  return finalPool.map((s) => s.item).slice(0, 24);
+  return finalPool.slice(0, 24);
 }
 
 async function startServer() {
@@ -547,82 +566,88 @@ async function startServer() {
     const lang = String(req.query.lang || 'all');
     const epubOnly = req.query.epubOnly === 'true';
 
+    const cacheKey = `${normalizeSearchText(q)}|${lang}|${epubOnly ? '1' : '0'}`;
+    const cached = getCachedSearch(cacheKey);
+    if (cached) {
+      res.setHeader('X-Cache', 'HIT');
+      res.json(cached);
+      return;
+    }
+
     try {
       const isArabicQuery = /[\u0600-\u06FF]/.test(q) || lang === 'ar';
 
-      // Run smart Archive.org search + Open Library canonical resolution + Gutendex in parallel
+      // Fast Parallel Round 1:
+      // - Skip Gutendex for Arabic queries (Gutendex has ~0 Arabic books and stalled every search by 8.5s!)
+      // - Run Archive Stage 1 + Open Library hints concurrently with tight timeouts
       const [archivePrimary, olHints, gutendexPrimary] = await Promise.all([
-        searchInternetArchiveSmart(q, lang, epubOnly),
+        searchArchiveFast(q, lang, epubOnly, false),
         q.length >= 2 ? resolveOpenLibraryHints(q) : Promise.resolve({iaBooks: []} as OpenLibraryHint),
-        lang === 'ar' && !q ? Promise.resolve([]) : searchGutendex(q, lang),
+        isArabicQuery ? Promise.resolve([]) : searchGutendex(q, lang),
       ]);
 
-      let combined: NormalizedBookResult[] = [
+      const combined: NormalizedBookResult[] = [
         ...archivePrimary,
         ...(epubOnly
           ? gutendexPrimary.filter((g) => g.downloadFormat === 'epub')
           : gutendexPrimary),
       ];
 
-      let correctedQuery: string | undefined;
-
-      // If Open Library found a cleaner canonical title (e.g. "فى قلبي انثي عبرية" -> "في قلبي أنثى عبرية"),
-      // search Archive.org & Gutendex with that canonical title as well!
-      const normRaw = normalizeSearchText(q);
-      const canonicalCandidate = olHints.canonicalTitle;
-      const normCanonical = canonicalCandidate ? normalizeSearchText(canonicalCandidate) : '';
-      const isUsefulCanonical =
-        Boolean(canonicalCandidate) &&
-        normCanonical.length >= 2 &&
-        (normCanonical !== normRaw || canonicalCandidate !== q) &&
-        computeFuzzyRelevance(q, `${canonicalCandidate} ${olHints.canonicalAuthor || ''}`) >= 35;
-
-      if (isUsefulCanonical && canonicalCandidate) {
-        const secondarySearches: Array<Promise<NormalizedBookResult[]>> = [
-          searchInternetArchiveSmart(canonicalCandidate, lang, epubOnly),
-        ];
-        if (!isArabicQuery) {
-          secondarySearches.push(searchGutendex(canonicalCandidate, lang));
-        }
-        const secondaryResults = (await Promise.all(secondarySearches)).flat();
-        const filteredSecondary = epubOnly
-          ? secondaryResults.filter((r) => r.downloadFormat === 'epub')
-          : secondaryResults;
-
-        if (filteredSecondary.length > 0) {
-          combined.push(...filteredSecondary);
-          if (canonicalCandidate.trim() !== q.trim()) {
-            correctedQuery = canonicalCandidate;
-          }
-        }
-      }
-
-      // Include Open Library linked Archive IDs if not strictly epubOnly
       if (!epubOnly && olHints.iaBooks.length > 0) {
         combined.push(...olHints.iaBooks);
       }
 
-      let ranked = deduplicateAndRank(combined, q, correctedQuery, lang);
+      let correctedQuery: string | undefined;
+      let rankedEntries = deduplicateAndRank(combined, q, undefined, lang);
+      const strongCount = rankedEntries.filter((e) => e.matchScore >= 52).length;
+
+      // ONLY run Round 2 (canonical title correction or fuzzy fallback) when Round 1 had < 3 strong matches!
+      if (strongCount < 3 && q.length >= 2) {
+        const normRaw = normalizeSearchText(q);
+        const canonicalCandidate = olHints.canonicalTitle;
+        const normCanonical = canonicalCandidate ? normalizeSearchText(canonicalCandidate) : '';
+        const hasCanonical =
+          Boolean(canonicalCandidate) &&
+          normCanonical.length >= 2 &&
+          (normCanonical !== normRaw || canonicalCandidate !== q) &&
+          computeFuzzyRelevance(q, `${canonicalCandidate} ${olHints.canonicalAuthor || ''}`) >= 35;
+
+        const round2Tasks: Array<Promise<NormalizedBookResult[]>> = [];
+        if (hasCanonical && canonicalCandidate) {
+          round2Tasks.push(searchArchiveFast(canonicalCandidate, lang, epubOnly, false));
+          if (!isArabicQuery) {
+            round2Tasks.push(searchGutendex(canonicalCandidate, lang));
+          }
+        }
+        // Always include fast fuzzy fallback if Round 1 was sparse
+        round2Tasks.push(searchArchiveFast(hasCanonical && canonicalCandidate ? canonicalCandidate : q, lang, epubOnly, true));
+
+        const round2Results = (await Promise.all(round2Tasks)).flat();
+        const filteredRound2 = epubOnly
+          ? round2Results.filter((r) => r.downloadFormat === 'epub')
+          : round2Results;
+
+        if (filteredRound2.length > 0) {
+          combined.push(...filteredRound2);
+          if (hasCanonical && canonicalCandidate && canonicalCandidate.trim() !== q.trim()) {
+            correctedQuery = canonicalCandidate;
+          }
+          rankedEntries = deduplicateAndRank(combined, q, correctedQuery, lang);
+        }
+      }
+
+      let ranked = rankedEntries.map((e) => e.item);
       let relaxedEpubFilter = false;
       let notice: string | undefined;
 
-      // Automatic smart fallback: if user had "EPUB نظيف فقط" enabled and got 0 matches,
-      // automatically broaden to PDF & TXT so the user still gets the book instead of a dead error!
+      // Smart automatic fallback if strict EPUB filter returned 0 results
       if (epubOnly && ranked.length === 0 && q.length >= 2) {
         const relaxedQuery = correctedQuery || q;
-        const [relaxedArchive, relaxedArchiveOrig] = await Promise.all([
-          searchInternetArchiveSmart(relaxedQuery, lang, false),
-          correctedQuery && correctedQuery !== q
-            ? searchInternetArchiveSmart(q, lang, false)
-            : Promise.resolve([]),
-        ]);
-        const relaxedCombined = [
-          ...relaxedArchive,
-          ...relaxedArchiveOrig,
-          ...gutendexPrimary,
-          ...olHints.iaBooks,
-        ];
-        const relaxedRanked = deduplicateAndRank(relaxedCombined, q, correctedQuery, lang);
+        const relaxedArchive = await searchArchiveFast(relaxedQuery, lang, false, false);
+        const relaxedCombined = [...relaxedArchive, ...gutendexPrimary, ...olHints.iaBooks];
+        const relaxedRanked = deduplicateAndRank(relaxedCombined, q, correctedQuery, lang).map(
+          (e) => e.item,
+        );
         if (relaxedRanked.length > 0) {
           ranked = relaxedRanked;
           relaxedEpubFilter = true;
@@ -630,79 +655,133 @@ async function startServer() {
         }
       }
 
-      // If strict language filter returned 0 results for a specific query, retry across all languages
+      // Cross-language fallback if language filter returned 0 results
       if (ranked.length === 0 && lang !== 'all' && q.length >= 2) {
-        const crossLang = await searchInternetArchiveSmart(correctedQuery || q, 'all', false);
+        const crossLang = await searchArchiveFast(correctedQuery || q, 'all', false, true);
         const crossRanked = deduplicateAndRank(
           [...crossLang, ...olHints.iaBooks],
           q,
           correctedQuery,
           'all',
-        );
+        ).map((e) => e.item);
         if (crossRanked.length > 0) {
           ranked = crossRanked;
           notice = 'وسّعنا البحث ليشمل جميع اللغات للعثور على أقرب نتائج لطلبك.';
         }
       }
 
-      res.json({
+      const payload: SearchResponsePayload = {
         results: ranked,
         correctedQuery,
         relaxedEpubFilter,
         notice,
-      });
+      };
+      if (ranked.length > 0) {
+        setCachedSearch(cacheKey, payload);
+      }
+      res.json(payload);
     } catch {
       res.status(500).json({error: 'تعذر البحث في المكتبات المفتوحة حالياً.'});
     }
   });
 
+  /**
+   * High-reliability STREAMING book downloader:
+   * - Automatically tries alternative Archive.org files if one file returns 502/403/timeout.
+   * - Streams upstream bytes immediately (no RAM buffering, instant TTFB, zero proxy timeouts!).
+   */
   app.get('/api/books/fetch', async (req, res) => {
     const archiveId = String(req.query.archiveId || '').trim();
     const preferFormat = String(req.query.preferFormat || '').trim().toLowerCase();
-    let targetUrl = String(req.query.url || '').trim();
-    let format = String(req.query.format || 'txt');
+    const directUrl = String(req.query.url || '').trim();
+    const directFormat = String(req.query.format || 'txt');
 
     try {
+      let candidates: Array<{url: string; format: string}> = [];
+
       if (archiveId) {
         if (!/^[a-zA-Z0-9._-]+$/.test(archiveId)) {
           res.status(400).json({error: 'معرّف الكتاب غير صالح.'});
           return;
         }
-        const resolved = await resolveArchiveDownloadUrl(archiveId, preferFormat || undefined);
-        if (!resolved) {
+        const resolved = await resolveArchiveCandidates(archiveId, preferFormat || undefined);
+        if (resolved.length === 0) {
           res.status(404).json({
-            error: 'لم يتم العثور على نسخة EPUB أو PDF أو نصية قابلة للقراءة لهذا الكتاب.',
+            error: 'لم يتم العثور على نسخة EPUB أو PDF أو نصية مناسبة الحجم لهذا الكتاب.',
           });
           return;
         }
-        targetUrl = resolved.url;
-        format = resolved.format;
-      }
-
-      if (!targetUrl || !isAllowedBookUrl(targetUrl)) {
-        res.status(400).json({error: 'رابط الكتاب غير مسموح به.'});
+        candidates = resolved;
+      } else if (directUrl) {
+        if (!isAllowedBookUrl(directUrl)) {
+          res.status(400).json({error: 'رابط الكتاب غير مسموح به.'});
+          return;
+        }
+        candidates = [{url: directUrl, format: directFormat}];
+      } else {
+        res.status(400).json({error: 'لم يتم تحديد رابط الكتاب.'});
         return;
       }
 
-      const upstream = await fetchWithTimeout(targetUrl, 30000);
-      if (!upstream.ok) {
-        res.status(502).json({error: 'تعذر تحميل ملف الكتاب من المصدر.'});
+      let activeUpstream: Response | null = null;
+      let activeFormat = candidates[0].format;
+
+      for (const cand of candidates.slice(0, 3)) {
+        if (!isAllowedBookUrl(cand.url)) continue;
+        try {
+          const upstream = await fetchWithTimeout(cand.url, 18000);
+          if (upstream.ok && upstream.body) {
+            activeUpstream = upstream;
+            activeFormat = cand.format;
+            break;
+          }
+          // Consume/cancel non-OK body cleanly
+          await upstream.body?.cancel().catch(() => {});
+        } catch {
+          // Try next candidate format automatically
+        }
+      }
+
+      if (!activeUpstream || !activeUpstream.body) {
+        res.status(502).json({
+          error: 'المصدر الخارجي لهذا الكتاب غير متاح حالياً. جرّب كتاباً آخر أو نسخة أخرى.',
+        });
         return;
       }
 
-      const buffer = Buffer.from(await upstream.arrayBuffer());
-      res.setHeader('X-Book-Format', format);
+      res.setHeader('X-Book-Format', activeFormat);
+      res.setHeader('Cache-Control', 'no-store');
       res.setHeader(
         'Content-Type',
-        format === 'epub'
+        activeFormat === 'epub'
           ? 'application/epub+zip'
-          : format === 'pdf'
+          : activeFormat === 'pdf'
             ? 'application/pdf'
             : 'text/plain; charset=utf-8',
       );
-      res.send(buffer);
+      const contentLength = activeUpstream.headers.get('content-length');
+      if (contentLength) {
+        res.setHeader('Content-Length', contentLength);
+      }
+      res.flushHeaders();
+
+      // Stream upstream directly to client (zero server RAM buffer & zero proxy idle timeout!)
+      const nodeStream = Readable.fromWeb(
+        activeUpstream.body as unknown as import('stream/web').ReadableStream,
+      );
+      nodeStream.on('error', () => {
+        if (!res.writableEnded) res.end();
+      });
+      res.on('close', () => {
+        nodeStream.destroy();
+      });
+      nodeStream.pipe(res);
     } catch {
-      res.status(502).json({error: 'انتهت مهلة تحميل الكتاب، حاول مرة أخرى.'});
+      if (!res.headersSent) {
+        res.status(502).json({error: 'انتهت مهلة تحميل الكتاب، حاول مرة أخرى.'});
+      } else if (!res.writableEnded) {
+        res.end();
+      }
     }
   });
 

@@ -103,11 +103,16 @@ export function Library3DView({
       return;
     }
 
+    const isCompactViewport = window.innerWidth < 768;
+    const enableShadows = !isSoftwareGl && !isCompactViewport;
+
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.setPixelRatio(
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, isCompactViewport ? 1.5 : 2),
+    );
+    renderer.shadowMap.enabled = enableShadows;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const initialW = Math.max(1, container.clientWidth);
@@ -129,11 +134,14 @@ export function Library3DView({
       0.045,
     );
 
-    // Mandatory Studio PBR Environment reflections (brushed brass & polished wood)
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
-    pmremGenerator.dispose();
+    // Studio PBR Environment reflections on desktop hardware GPUs (skipped on mobile/software WebGL to prevent 2-3s main-thread freeze)
+    let envTex: THREE.Texture | null = null;
+    if (!isSoftwareGl && !isCompactViewport) {
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environment = envTex;
+      pmremGenerator.dispose();
+    }
 
     const camera = new THREE.PerspectiveCamera(42, initialW / initialH, 0.1, 45);
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -155,7 +163,7 @@ export function Library3DView({
 
     const keyLight = new THREE.DirectionalLight('#FFE4BD', 1.85);
     keyLight.position.set(4.5, 6.5, 6.2);
-    keyLight.castShadow = !isSoftwareGl;
+    keyLight.castShadow = enableShadows;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 20;
@@ -392,8 +400,9 @@ export function Library3DView({
 
     const handleResize = () => {
       if (!mountRef.current || disposed) return;
-      const w = Math.max(1, mountRef.current.clientWidth);
-      const h = Math.max(1, mountRef.current.clientHeight);
+      const w = mountRef.current.clientWidth;
+      const h = mountRef.current.clientHeight;
+      if (w < 10 || h < 10) return;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -496,7 +505,7 @@ export function Library3DView({
         scene.remove(artifacts.rootGroup);
         artifacts.dispose();
       }
-      envTex.dispose();
+      envTex?.dispose();
       renderer.dispose();
       sceneApiRef.current = null;
     };

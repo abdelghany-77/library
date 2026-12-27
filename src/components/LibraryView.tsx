@@ -1,4 +1,4 @@
-import {useMemo, useState} from 'react';
+import {lazy, Suspense, useMemo, useState} from 'react';
 import {
   ArrowUpDown,
   BookOpen,
@@ -15,7 +15,10 @@ import type {Book, BookStatus} from '../types/book';
 import {estimateRemainingMinutes} from '../services/pagination';
 import {matchesLibrarySearch} from '../utils/fuzzySearch';
 import {BookCoverArt} from './BookCoverArt';
-import {Library3DView} from './Library3DView';
+
+const Library3DView = lazy(() =>
+  import('./Library3DView').then((m) => ({default: m.Library3DView})),
+);
 
 interface LibraryViewProps {
   books: Book[];
@@ -481,13 +484,21 @@ export function LibraryView({
           </div>
         </div>
       ) : viewMode === '3d' ? (
-        <Library3DView
-          books={filteredBooks}
-          shelves={selectedShelf === 'all' ? shelves : [selectedShelf]}
-          nightMode={nightMode}
-          onOpenBook={onOpenBook}
-          onSelectBookDetails={onSelectBookDetails}
-        />
+        <Suspense
+          fallback={
+            <div className="h-[520px] sm:h-[600px] rounded-2xl border border-[#DDD1BC] dark:border-[#2E2924] bg-[#241A13] flex items-center justify-center text-sm text-[#DFC698]">
+              جارٍ تجهيز المكتبة ثلاثية الأبعاد...
+            </div>
+          }
+        >
+          <Library3DView
+            books={filteredBooks}
+            shelves={selectedShelf === 'all' ? shelves : [selectedShelf]}
+            nightMode={nightMode}
+            onOpenBook={onOpenBook}
+            onSelectBookDetails={onSelectBookDetails}
+          />
+        </Suspense>
       ) : viewMode === 'shelf' ? (
         <div className="space-y-9">
           {shelfRows.map((row, rowIdx) => (

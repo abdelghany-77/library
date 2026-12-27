@@ -25,7 +25,7 @@ export default defineConfig(() => {
             VitePWA({
               registerType: 'autoUpdate',
               devOptions: {
-                enabled: true,
+                enabled: false,
               },
               includeAssets: [
                 'icon.svg',
@@ -76,6 +76,10 @@ export default defineConfig(() => {
                 navigateFallback: '/index.html',
                 navigateFallbackDenylist: [/^\/api\//],
                 runtimeCaching: [
+                  {
+                    urlPattern: /^\/api\/.*/i,
+                    handler: 'NetworkOnly',
+                  },
                   {
                     urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,
                     handler: 'CacheFirst',

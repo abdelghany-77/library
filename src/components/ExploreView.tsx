@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {
   BookOpen,
   Check,
@@ -64,21 +64,33 @@ export function ExploreView({
   const [importingFile, setImportingFile] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      searchAbortRef.current?.abort();
+    };
+  }, []);
 
   const runSearch = async (
     searchText: string,
     lang: 'all' | 'ar' | 'en',
     onlyCleanEpub: boolean,
   ) => {
+    searchAbortRef.current?.abort();
     const trimmed = searchText.trim();
     if (!trimmed) {
       setHasSearched(false);
+      setLoading(false);
       setSearchError(null);
       setSearchNotice(null);
       setCorrectedQuery(null);
       setResults(filterCurated(lang));
       return;
     }
+
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
 
     setHasSearched(true);
     setLoading(true);
@@ -87,7 +99,8 @@ export function ExploreView({
     setCorrectedQuery(null);
 
     try {
-      const response = await searchOnlineBooks(trimmed, lang, onlyCleanEpub);
+      const response = await searchOnlineBooks(trimmed, lang, onlyCleanEpub, controller.signal);
+      if (controller.signal.aborted) return;
       setResults(response.results);
       if (response.correctedQuery) {
         setCorrectedQuery(response.correctedQuery);
@@ -101,9 +114,12 @@ export function ExploreView({
         );
       }
     } catch (err) {
+      if ((err as Error)?.name === 'AbortError' || controller.signal.aborted) return;
       setSearchError(err instanceof Error ? err.message : 'تعذر البحث أونلاين حالياً.');
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   };
 

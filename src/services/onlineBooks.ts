@@ -1,4 +1,4 @@
-import {Capacitor} from '@capacitor/core';
+import {Capacitor, CapacitorHttp} from '@capacitor/core';
 import type {Book, BookContent, OnlineBookResult, OnlineSearchResponse} from '../types/book';
 import {
   detectLanguage,
@@ -15,6 +15,26 @@ import {
 } from '../utils/fuzzySearch';
 
 export const INSTANT_CURATED_BOOKS: OnlineBookResult[] = [
+  {
+    id: 'archive-bukhala',
+    source: 'archive',
+    archiveId: 'bukhala',
+    title: 'كتاب البخلاء',
+    author: 'أبو عثمان الجاحظ',
+    language: 'ar',
+    subjects: ['أدب ساخر', 'تراث عربي'],
+    downloadFormat: 'epub',
+  },
+  {
+    id: 'archive-muhamadaboras05_gmail',
+    source: 'archive',
+    archiveId: 'muhamadaboras05_gmail',
+    title: 'وحي القلم',
+    author: 'مصطفى صادق الرافعي',
+    language: 'ar',
+    subjects: ['أدب ومقالات', 'تراث حديث'],
+    downloadFormat: 'epub',
+  },
   {
     id: 'archive-diwan_20170911_2151',
     source: 'archive',
@@ -34,26 +54,6 @@ export const INSTANT_CURATED_BOOKS: OnlineBookResult[] = [
     author: 'تراث أدبي عربي',
     language: 'ar',
     subjects: ['أدب عربي', 'حكايات'],
-    downloadFormat: 'epub',
-  },
-  {
-    id: 'archive-bukhala',
-    source: 'archive',
-    archiveId: 'bukhala',
-    title: 'كتاب البخلاء',
-    author: 'أبو عثمان الجاحظ',
-    language: 'ar',
-    subjects: ['أدب ساخر', 'تراث عربي'],
-    downloadFormat: 'epub',
-  },
-  {
-    id: 'archive-WAQwakl',
-    source: 'archive',
-    archiveId: 'WAQwakl',
-    title: 'وحي القلم',
-    author: 'مصطفى صادق الرافعي',
-    language: 'ar',
-    subjects: ['أدب ومقالات', 'تراث حديث'],
     downloadFormat: 'epub',
   },
   {
@@ -102,11 +102,23 @@ export const INSTANT_CURATED_BOOKS: OnlineBookResult[] = [
   },
 ];
 
+// Client-side instant search cache (10 min TTL)
+const clientSearchCache = new Map<string, {expiresAt: number; data: OnlineSearchResponse}>();
+
 function encodeArchivePath(fileName: string): string {
   return fileName
     .split('/')
     .map((segment) => encodeURIComponent(segment))
     .join('/');
+}
+
+function base64ToArrayBuffer(b64: string): ArrayBuffer {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
 }
 
 function buildNativeLuceneQuery(rawQuery: string, fuzzy: boolean): string {
@@ -120,11 +132,11 @@ function buildNativeLuceneQuery(rawQuery: string, fuzzy: boolean): string {
       : words;
   const active = contentWords.length > 0 ? contentWords : words;
 
-  const clauses = active.slice(0, 5).map((word) => {
-    const vars = new Set<string>(expandArabicWordVariants(word));
+  const clauses = active.slice(0, 4).map((word) => {
+    const vars = new Set<string>(expandArabicWordVariants(word).slice(0, 4));
     if (word.length >= 3) vars.add(`${word}*`);
     if (fuzzy && word.length >= 4) vars.add(`${word}~1`);
-    const list = Array.from(vars).slice(0, 10);
+    const list = Array.from(vars).slice(0, 6);
     return list.length > 1 ? `(${list.join(' OR ')})` : list[0];
   });
 
@@ -134,13 +146,49 @@ function buildNativeLuceneQuery(rawQuery: string, fuzzy: boolean): string {
     : clauses.join(' AND ');
 }
 
+async function fetchJsonFast(url: string, timeoutMs = 4500, signal?: AbortSignal): Promise<any | null> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const res = await CapacitorHttp.get({
+        url,
+        connectTimeout: timeoutMs,
+        readTimeout: timeoutMs,
+        headers: {Accept: 'application/json'},
+      });
+      if (res.status >= 200 && res.status < 300) {
+        return typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onExternalAbort = () => controller.abort();
+  signal?.addEventListener('abort', onExternalAbort);
+  try {
+    const res = await fetch(url, {signal: controller.signal});
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
 async function searchDirectFromDevice(
   query: string,
   lang: 'all' | 'ar' | 'en',
   epubOnly = false,
+  signal?: AbortSignal,
 ): Promise<OnlineSearchResponse> {
   const results: OnlineBookResult[] = [];
   let correctedQuery: string | undefined;
+  const isArabicQuery = /[\u0600-\u06FF]/.test(query) || lang === 'ar';
 
   const fetchArchive = async (lucene: string, onlyEpub: boolean) => {
     const formatClause = onlyEpub
@@ -153,10 +201,10 @@ async function searchDirectFromDevice(
 
     const archiveUrl = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(
       qParts.join(' AND '),
-    )}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=language&fl[]=year&fl[]=subject&fl[]=format&sort[]=downloads+desc&rows=14&page=1&output=json`;
-    const res = await fetch(archiveUrl);
-    if (!res.ok) return [] as OnlineBookResult[];
-    const data = await res.json();
+    )}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=language&fl[]=year&fl[]=format&sort[]=downloads+desc&rows=14&page=1&output=json`;
+    const data = await fetchJsonFast(archiveUrl, 4500, signal);
+    if (!data) return [] as OnlineBookResult[];
+
     const out: OnlineBookResult[] = [];
     for (const doc of data?.response?.docs || []) {
       if (!doc.identifier || !doc.title) continue;
@@ -185,98 +233,86 @@ async function searchDirectFromDevice(
     return out;
   };
 
-  try {
-    const primaryClause = buildNativeLuceneQuery(query, false);
-    results.push(...(await fetchArchive(primaryClause, epubOnly)));
-  } catch {
-    // continue
-  }
-
-  // Open Library typo/canonical resolution on Android APK too
-  if (query.trim().length >= 2) {
-    try {
-      const olRes = await fetch(
-        `https://openlibrary.org/search.json?q=${encodeURIComponent(query.trim())}&limit=4`,
-      );
-      if (olRes.ok) {
-        const olData = await olRes.json();
-        const topTitle: string | undefined = olData?.docs?.[0]?.title;
-        if (topTitle) {
-          const hasAr = /[\u0600-\u06FF]/.test(topTitle);
-          const cleaned = hasAr
-            ? topTitle.replace(/\s+[A-Za-z][A-Za-z0-9'\s\-:.,!?]{4,}$/g, '').trim()
-            : topTitle.trim();
-          if (cleaned && normalizeSearchText(cleaned) !== normalizeSearchText(query)) {
-            const extra = await fetchArchive(buildNativeLuceneQuery(cleaned, false), epubOnly);
-            if (extra.length > 0) {
-              correctedQuery = cleaned;
-              results.push(...extra);
-            }
-          }
-        }
-      }
-    } catch {
-      // ignore
-    }
-  }
-
-  // Fuzzy fallback if still sparse
-  if (results.length < 3 && query.trim().length >= 2) {
-    try {
-      const fuzzyClause = buildNativeLuceneQuery(correctedQuery || query, true);
-      results.push(...(await fetchArchive(fuzzyClause, epubOnly)));
-    } catch {
-      // ignore
-    }
-  }
-
-  try {
+  const fetchGutendex = async (qStr: string) => {
+    if (isArabicQuery) return [] as OnlineBookResult[];
     const params = new URLSearchParams();
-    if (query.trim()) params.set('search', correctedQuery || query.trim());
-    if (lang === 'ar' || lang === 'en') params.set('languages', lang);
-    const res = await fetch(`https://gutendex.com/books/?${params.toString()}`);
-    if (res.ok) {
-      const data = await res.json();
-      for (const item of (data.results || []).slice(0, 10)) {
-        const formats: Record<string, string> = item.formats || {};
-        const epubUrl = formats['application/epub+zip'];
-        const txtUrl = formats['text/plain; charset=utf-8'] || formats['text/plain'];
-        const downloadUrl = epubOnly ? epubUrl : epubUrl || txtUrl;
-        if (!downloadUrl) continue;
-        results.push({
-          id: `gutendex-${item.id}`,
-          source: 'gutendex',
-          title: item.title,
-          author: (item.authors || []).map((a: {name: string}) => a.name).join('، ') || 'Unknown',
-          language: (item.languages || []).includes('ar') ? 'ar' : 'en',
-          coverUrl: formats['image/jpeg'],
-          subjects: (item.subjects || []).slice(0, 3),
-          downloadUrl,
-          downloadFormat: epubUrl ? 'epub' : 'txt',
-        });
-      }
+    if (qStr.trim()) params.set('search', qStr.trim());
+    if (lang === 'en') params.set('languages', lang);
+    const data = await fetchJsonFast(`https://gutendex.com/books/?${params.toString()}`, 3800, signal);
+    if (!data) return [] as OnlineBookResult[];
+    const out: OnlineBookResult[] = [];
+    for (const item of (data.results || []).slice(0, 10)) {
+      const formats: Record<string, string> = item.formats || {};
+      const epubUrl = formats['application/epub+zip'];
+      const txtUrl = formats['text/plain; charset=utf-8'] || formats['text/plain'];
+      const downloadUrl = epubOnly ? epubUrl : epubUrl || txtUrl;
+      if (!downloadUrl) continue;
+      out.push({
+        id: `gutendex-${item.id}`,
+        source: 'gutendex',
+        title: item.title,
+        author: (item.authors || []).map((a: {name: string}) => a.name).join('، ') || 'Unknown',
+        language: (item.languages || []).includes('ar') ? 'ar' : 'en',
+        coverUrl: formats['image/jpeg'],
+        subjects: (item.subjects || []).slice(0, 3),
+        downloadUrl,
+        downloadFormat: epubUrl ? 'epub' : 'txt',
+      });
     }
-  } catch {
-    // ignore
+    return out;
+  };
+
+  const fetchOlTitle = async () => {
+    if (query.trim().length < 2) return undefined;
+    const data = await fetchJsonFast(
+      `https://openlibrary.org/search.json?q=${encodeURIComponent(query.trim())}&fields=title&limit=3`,
+      2500,
+      signal,
+    );
+    const topTitle: string | undefined = data?.docs?.[0]?.title;
+    if (!topTitle) return undefined;
+    const hasAr = /[\u0600-\u06FF]/.test(topTitle);
+    return hasAr
+      ? topTitle.replace(/\s+[A-Za-z][A-Za-z0-9'\s\-:.,!?]{4,}$/g, '').trim()
+      : topTitle.trim();
+  };
+
+  // Run Round 1 in parallel!
+  const primaryClause = buildNativeLuceneQuery(query, false);
+  const [archPrimary, gutPrimary, olCanonical] = await Promise.all([
+    fetchArchive(primaryClause, epubOnly),
+    fetchGutendex(query),
+    fetchOlTitle(),
+  ]);
+  results.push(...archPrimary, ...gutPrimary);
+
+  // Only do Round 2 if Round 1 returned < 3 items
+  if (results.length < 3 && query.trim().length >= 2) {
+    const tasks: Array<Promise<OnlineBookResult[]>> = [];
+    if (olCanonical && normalizeSearchText(olCanonical) !== normalizeSearchText(query)) {
+      tasks.push(
+        fetchArchive(buildNativeLuceneQuery(olCanonical, false), epubOnly).then((extra) => {
+          if (extra.length > 0) correctedQuery = olCanonical;
+          return extra;
+        }),
+      );
+    }
+    tasks.push(fetchArchive(buildNativeLuceneQuery(olCanonical || query, true), epubOnly));
+    results.push(...(await Promise.all(tasks)).flat());
   }
 
   let relaxedEpubFilter = false;
   let notice: string | undefined;
   if (epubOnly && results.length === 0 && query.trim().length >= 2) {
-    try {
-      const fallbackClause = buildNativeLuceneQuery(correctedQuery || query, false);
-      const relaxed = await fetchArchive(fallbackClause, false);
-      if (relaxed.length > 0) {
-        results.push(...relaxed);
-        relaxedEpubFilter = true;
-        notice = 'لم نجد نسخة EPUB لهذا البحث، فعرضنا لك النسخ المتاحة (PDF / نصي) تلقائياً.';
-      }
-    } catch {
-      // ignore
+    const fallbackClause = buildNativeLuceneQuery(correctedQuery || query, false);
+    const relaxed = await fetchArchive(fallbackClause, false);
+    if (relaxed.length > 0) {
+      results.push(...relaxed);
+      relaxedEpubFilter = true;
+      notice = 'لم نجد نسخة EPUB لهذا البحث، فعرضنا لك النسخ المتاحة (PDF / نصي) تلقائياً.';
     }
   }
 
-  // Deduplicate & rank by relevance + format quality
   const seen = new Set<string>();
   const unique = results.filter((r) => {
     const key = normalizeSearchText(r.title).slice(0, 60);
@@ -311,83 +347,157 @@ export async function searchOnlineBooks(
   query: string,
   lang: 'all' | 'ar' | 'en' = 'all',
   epubOnly = false,
+  signal?: AbortSignal,
 ): Promise<OnlineSearchResponse> {
-  // On Android Capacitor APK, call public book libraries directly via CapacitorHttp
-  if (Capacitor.isNativePlatform()) {
-    return searchDirectFromDevice(query, lang, epubOnly);
+  const cacheKey = `${normalizeSearchText(query)}|${lang}|${epubOnly ? '1' : '0'}`;
+  const cached = clientSearchCache.get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.data;
   }
 
-  const params = new URLSearchParams({
-    q: query,
-    lang,
-    ...(epubOnly ? {epubOnly: 'true'} : {}),
-  });
-  const res = await fetch(`/api/books/search?${params.toString()}`);
-  if (!res.ok) {
-    throw new Error('تعذر الاتصال بمحرك البحث حالياً. تأكد من اتصالك بالإنترنت.');
+  let responseData: OnlineSearchResponse;
+
+  if (Capacitor.isNativePlatform()) {
+    responseData = await searchDirectFromDevice(query, lang, epubOnly, signal);
+  } else {
+    const params = new URLSearchParams({
+      q: query,
+      lang,
+      ...(epubOnly ? {epubOnly: 'true'} : {}),
+    });
+    let res: Response;
+    try {
+      res = await fetch(`/api/books/search?${params.toString()}`, {signal});
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') throw err;
+      throw new Error('تعذر الاتصال بمحرك البحث. تأكد من اتصالك بالإنترنت وحاول مرة أخرى.');
+    }
+    if (!res.ok) {
+      throw new Error('تعذر الاتصال بمحرك البحث حالياً. حاول مرة أخرى بعد لحظة.');
+    }
+    const data = await res.json();
+    responseData = {
+      results: data.results || [],
+      correctedQuery: data.correctedQuery,
+      relaxedEpubFilter: data.relaxedEpubFilter,
+      notice: data.notice,
+    };
   }
-  const data = await res.json();
-  return {
-    results: data.results || [],
-    correctedQuery: data.correctedQuery,
-    relaxedEpubFilter: data.relaxedEpubFilter,
-    notice: data.notice,
-  };
+
+  if (responseData.results.length > 0) {
+    if (clientSearchCache.size >= 60) {
+      const oldest = clientSearchCache.keys().next().value;
+      if (oldest) clientSearchCache.delete(oldest);
+    }
+    clientSearchCache.set(cacheKey, {
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      data: responseData,
+    });
+  }
+
+  return responseData;
 }
 
-async function fetchRawBookResponse(
+interface FetchedBookPayload {
+  format: string;
+  buffer?: ArrayBuffer;
+  text?: string;
+}
+
+async function fetchNativePayload(
   result: OnlineBookResult,
   preferFormat?: 'epub' | 'pdf' | 'txt',
-): Promise<{response: Response; resolvedFormat: string}> {
-  let resolvedFormat: string = preferFormat || result.downloadFormat || 'txt';
+): Promise<FetchedBookPayload> {
+  let candidates: Array<{url: string; format: 'epub' | 'pdf' | 'txt'}> = [];
 
-  if (Capacitor.isNativePlatform()) {
-    let url = result.downloadUrl || '';
-    if (!url && result.archiveId) {
-      const metaRes = await fetch(
-        `https://archive.org/metadata/${encodeURIComponent(result.archiveId)}`,
-      );
-      const meta = await metaRes.json();
-      const files: Array<{name: string; size?: string}> = meta.files || [];
-      const epub = files.find((f) => f.name.toLowerCase().endsWith('.epub'));
-      const pdf = files.find(
-        (f) =>
-          f.name.toLowerCase().endsWith('.pdf') &&
-          (!f.size || Number(f.size) < 42 * 1024 * 1024),
-      );
-      const txt = files.find(
+  if (result.downloadUrl) {
+    candidates.push({
+      url: result.downloadUrl,
+      format: (result.downloadFormat === 'pdf' || result.downloadFormat === 'txt'
+        ? result.downloadFormat
+        : 'epub'),
+    });
+  } else if (result.archiveId) {
+    const meta = await fetchJsonFast(
+      `https://archive.org/metadata/${encodeURIComponent(result.archiveId)}`,
+      8000,
+    );
+    const files: Array<{name: string; size?: string; private?: string}> = (meta?.files || []).filter(
+      (f: {private?: string}) => f.private !== 'true',
+    );
+    const toSize = (f: {size?: string}) => Number(f.size || 0);
+    const epub = files
+      .filter((f) => f.name.toLowerCase().endsWith('.epub') && toSize(f) < 18 * 1024 * 1024)
+      .sort((a, b) => toSize(a) - toSize(b))[0];
+    const pdf = files
+      .filter((f) => f.name.toLowerCase().endsWith('.pdf') && toSize(f) < 18 * 1024 * 1024)
+      .sort((a, b) => toSize(a) - toSize(b))[0];
+    const txt = files
+      .filter(
         (f) =>
           (f.name.toLowerCase().endsWith('_djvu.txt') || f.name.toLowerCase().endsWith('.txt')) &&
-          !f.name.toLowerCase().includes('meta'),
-      );
+          !f.name.toLowerCase().includes('meta') &&
+          toSize(f) < 10 * 1024 * 1024,
+      )
+      .sort((a, b) => toSize(a) - toSize(b))[0];
 
-      let chosen: {name: string} | undefined;
-      if (preferFormat === 'pdf' && pdf) {
-        chosen = pdf;
-        resolvedFormat = 'pdf';
-      } else if (preferFormat === 'txt' && txt) {
-        chosen = txt;
-        resolvedFormat = 'txt';
-      } else if (epub) {
-        chosen = epub;
-        resolvedFormat = 'epub';
-      } else if (pdf) {
-        chosen = pdf;
-        resolvedFormat = 'pdf';
-      } else if (txt) {
-        chosen = txt;
-        resolvedFormat = 'txt';
-      }
+    const make = (f: {name: string}, format: 'epub' | 'pdf' | 'txt') => ({
+      url: `https://archive.org/download/${encodeURIComponent(result.archiveId!)}/${encodeArchivePath(f.name)}`,
+      format,
+    });
+    if (epub) candidates.push(make(epub, 'epub'));
+    if (pdf) candidates.push(make(pdf, 'pdf'));
+    if (txt) candidates.push(make(txt, 'txt'));
 
-      if (!chosen) {
-        throw new Error('لا توجد نسخة EPUB أو PDF أو نصية متاحة لهذا الكتاب.');
-      }
-      url = `https://archive.org/download/${encodeURIComponent(result.archiveId)}/${encodeArchivePath(chosen.name)}`;
+    if (preferFormat) {
+      candidates = [
+        ...candidates.filter((c) => c.format === preferFormat),
+        ...candidates.filter((c) => c.format !== preferFormat),
+      ];
     }
-    const response = await fetch(url);
-    return {response, resolvedFormat};
   }
 
+  if (candidates.length === 0) {
+    throw new Error('لا توجد نسخة قابلة للقراءة متاحة لهذا الكتاب حالياً.');
+  }
+
+  for (const cand of candidates) {
+    try {
+      const isBinary = cand.format === 'epub' || cand.format === 'pdf';
+      const res = await CapacitorHttp.get({
+        url: cand.url,
+        responseType: isBinary ? 'arraybuffer' : 'text',
+        connectTimeout: 15000,
+        readTimeout: 25000,
+      });
+      if (res.status >= 200 && res.status < 300 && res.data) {
+        if (isBinary) {
+          const buf =
+            typeof res.data === 'string'
+              ? base64ToArrayBuffer(res.data)
+              : res.data instanceof ArrayBuffer
+                ? res.data
+                : new Uint8Array(res.data).buffer;
+          if (buf.byteLength > 200) {
+            return {format: cand.format, buffer: buf};
+          }
+        } else {
+          return {format: cand.format, text: String(res.data)};
+        }
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+
+  throw new Error('تعذر تحميل الكتاب من المصدر. تأكد من اتصالك بالإنترنت أو جرّب نسخة أخرى.');
+}
+
+async function fetchWebPayload(
+  result: OnlineBookResult,
+  preferFormat?: 'epub' | 'pdf' | 'txt',
+): Promise<FetchedBookPayload> {
+  let resolvedFormat: string = preferFormat || result.downloadFormat || 'txt';
   const params = new URLSearchParams();
   if (result.archiveId) {
     params.set('archiveId', result.archiveId);
@@ -396,20 +506,30 @@ async function fetchRawBookResponse(
     params.set('url', result.downloadUrl);
     params.set('format', resolvedFormat);
   }
-  const response = await fetch(`/api/books/fetch?${params.toString()}`);
+
+  let response: Response;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 35000);
+    try {
+      response = await fetch(`/api/books/fetch?${params.toString()}`, {
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    throw new Error(
+      'تعذر الاتصال بالخادم لتحميل الكتاب. تأكد من اتصالك بالإنترنت وحاول مرة أخرى.',
+    );
+  }
+
   const headerFmt = response.headers.get('X-Book-Format');
   if (headerFmt) resolvedFormat = headerFmt;
-  return {response, resolvedFormat};
-}
 
-async function parseDownloadedResponse(
-  response: Response,
-  resolvedFormat: string,
-  result: OnlineBookResult,
-  shelf: string,
-): Promise<{book: Book; content: BookContent}> {
   if (!response.ok) {
-    let msg = 'تعذر تحميل الكتاب من المصدر.';
+    let msg = 'تعذر تحميل الكتاب من المصدر حالياً. جرّب كتاباً أو نسخة أخرى.';
     try {
       const errJson = await response.json();
       if (errJson?.error) msg = errJson.error;
@@ -419,9 +539,25 @@ async function parseDownloadedResponse(
     throw new Error(msg);
   }
 
-  if (resolvedFormat === 'epub') {
+  if (resolvedFormat === 'epub' || resolvedFormat === 'pdf') {
     const buffer = await response.arrayBuffer();
-    const parsed = await parseEpubBuffer(buffer, {
+    if (buffer.byteLength < 200) {
+      throw new Error('ملف الكتاب المحمّل فارغ أو تالف.');
+    }
+    return {format: resolvedFormat, buffer};
+  }
+
+  const text = await response.text();
+  return {format: resolvedFormat, text};
+}
+
+async function parsePayloadToBook(
+  payload: FetchedBookPayload,
+  result: OnlineBookResult,
+  shelf: string,
+): Promise<{book: Book; content: BookContent}> {
+  if (payload.format === 'epub' && payload.buffer) {
+    const parsed = await parseEpubBuffer(payload.buffer, {
       title: result.title,
       author: result.author,
       coverUrl: result.coverUrl,
@@ -437,9 +573,8 @@ async function parseDownloadedResponse(
     return parsed;
   }
 
-  if (resolvedFormat === 'pdf') {
-    const buffer = await response.arrayBuffer();
-    return parsePdfBuffer(buffer, {
+  if (payload.format === 'pdf' && payload.buffer) {
+    return parsePdfBuffer(payload.buffer, {
       title: result.title,
       author: result.author,
       coverUrl: result.coverUrl,
@@ -449,13 +584,13 @@ async function parseDownloadedResponse(
     });
   }
 
-  const rawText = await response.text();
+  const rawText = payload.text || '';
   if (!rawText || rawText.trim().length < 80) {
     throw new Error('المحتوى النصي لهذا الكتاب غير مكتمل أو فارغ.');
   }
 
   let cleanSourceText = rawText;
-  if (resolvedFormat === 'html' || rawText.trimStart().startsWith('<')) {
+  if (payload.format === 'html' || rawText.trimStart().startsWith('<')) {
     const doc = new DOMParser().parseFromString(rawText, 'text/html');
     doc.querySelectorAll('script, style, nav').forEach((el) => el.remove());
     cleanSourceText = Array.from(doc.querySelectorAll('p, h1, h2, h3, div'))
@@ -509,28 +644,26 @@ export async function downloadOnlineBook(
   result: OnlineBookResult,
   shelf = 'أدب وروايات',
 ): Promise<{book: Book; content: BookContent}> {
-  const {response, resolvedFormat} = await fetchRawBookResponse(result);
+  const fetcher = Capacitor.isNativePlatform() ? fetchNativePayload : fetchWebPayload;
   try {
-    return await parseDownloadedResponse(response, resolvedFormat, result, shelf);
+    const payload = await fetcher(result);
+    return await parsePayloadToBook(payload, result, shelf);
   } catch (primaryErr) {
-    // If an Archive.org EPUB was corrupt/unreadable, automatically fall back to PDF then TXT!
-    if (result.archiveId && resolvedFormat === 'epub') {
-      for (const fallbackFmt of ['pdf', 'txt'] as const) {
+    // Automatic fallback across formats for Archive.org items if EPUB or primary file fails
+    if (result.archiveId) {
+      const fallbacks: Array<'pdf' | 'txt'> =
+        result.downloadFormat === 'pdf' ? ['txt'] : ['pdf', 'txt'];
+      for (const fmt of fallbacks) {
         try {
-          const retry = await fetchRawBookResponse(result, fallbackFmt);
-          if (retry.response.ok) {
-            return await parseDownloadedResponse(
-              retry.response,
-              retry.resolvedFormat,
-              result,
-              shelf,
-            );
-          }
+          const retryPayload = await fetcher(result, fmt);
+          return await parsePayloadToBook(retryPayload, result, shelf);
         } catch {
-          // try next format
+          // continue to next format
         }
       }
     }
-    throw primaryErr;
+    throw primaryErr instanceof Error
+      ? primaryErr
+      : new Error('تعذر تحميل هذا الكتاب حالياً، جرّب نسخة أخرى.');
   }
 }

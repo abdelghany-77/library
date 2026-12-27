@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {lazy, Suspense, useCallback, useEffect, useMemo, useState} from 'react';
 import {
   BarChart3,
   BookMarked,
@@ -34,10 +34,13 @@ import {ExploreView} from './components/ExploreView';
 import {ProgressView} from './components/ProgressView';
 import {SettingsView} from './components/SettingsView';
 import {BookDetailSheet} from './components/BookDetailSheet';
-import {BookReader} from './components/BookReader';
 import {PWAInstallButton} from './components/PWAInstallButton';
 import {normalizeSearchText} from './utils/fuzzySearch';
 import waraqLogo from './assets/images/waraq_app_logo_1798379620879.jpg';
+
+const BookReader = lazy(() =>
+  import('./components/BookReader').then((m) => ({default: m.BookReader})),
+);
 
 type ActiveTab = 'library' | 'explore' | 'progress' | 'settings';
 
@@ -249,7 +252,7 @@ export default function App() {
   return (
     <div className="paper-grain min-h-screen bg-[#F6F0E4] dark:bg-[#141210] text-[#241C16] dark:text-[#DFD6C7] transition-colors duration-200">
       {/* Top Bar (Strict 3-Zone Contract on Desktop, Compact 48px App Bar on Mobile) */}
-      <header className="sticky top-0 z-30 border-b border-[#DDD1BC] dark:border-[#2A2520] bg-[#F6F0E4]/95 dark:bg-[#141210]/95 backdrop-blur-md pt-safe">
+      <header className="sticky top-0 z-30 border-b border-[#DDD1BC] dark:border-[#2A2520] bg-[#F6F0E4] dark:bg-[#141210] pt-safe">
         <div className="mx-auto flex h-12 md:h-14 max-w-6xl items-center justify-between gap-8 px-4 sm:px-6">
           {/* Zone 1: Brand Emblem + Wordmark */}
           <button
@@ -328,7 +331,7 @@ export default function App() {
           </div>
         ) : (
           <>
-            {activeTab === 'library' && (
+            <div className={activeTab === 'library' ? 'block' : 'hidden'}>
               <LibraryView
                 books={books}
                 shelves={shelves}
@@ -345,7 +348,7 @@ export default function App() {
                   });
                 }}
               />
-            )}
+            </div>
 
             {activeTab === 'explore' && (
               <ExploreView
@@ -394,7 +397,7 @@ export default function App() {
       {/* Mobile Fixed Bottom Tab Bar (Thumb-zone ergonomic, 56px height, >=44px hitboxes) */}
       <nav
         aria-label="التنقل الرئيسي"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[#DDD1BC] dark:border-[#2A2520] bg-[#F6F0E4]/95 dark:bg-[#141210]/95 backdrop-blur-md pb-safe"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[#DDD1BC] dark:border-[#2A2520] bg-[#F6F0E4] dark:bg-[#141210] pb-safe"
       >
         <div className="grid grid-cols-4 h-14 items-center">
           {navItems.map((item) => {
@@ -431,17 +434,25 @@ export default function App() {
         />
       )}
 
-      {/* Full-Screen Physical 3D Book Reader */}
+      {/* Full-Screen Physical 3D Book Reader (Lazy Loaded) */}
       {activeReader && (
-        <BookReader
-          book={activeReader.book}
-          content={activeReader.content}
-          initialPageOverride={activeReader.initialPageOverride}
-          settings={readerSettings}
-          onUpdateSettings={handleUpdateReaderSettings}
-          onSaveProgress={handleSaveReaderProgress}
-          onClose={() => setActiveReader(null)}
-        />
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#F6F0E4] dark:bg-[#141210] text-sm font-medium text-[#6C5D4E] dark:text-[#A99C8B]">
+              جارٍ فتح صفحات الكتاب...
+            </div>
+          }
+        >
+          <BookReader
+            book={activeReader.book}
+            content={activeReader.content}
+            initialPageOverride={activeReader.initialPageOverride}
+            settings={readerSettings}
+            onUpdateSettings={handleUpdateReaderSettings}
+            onSaveProgress={handleSaveReaderProgress}
+            onClose={() => setActiveReader(null)}
+          />
+        </Suspense>
       )}
     </div>
   );

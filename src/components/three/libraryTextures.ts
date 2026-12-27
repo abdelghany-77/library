@@ -33,31 +33,29 @@ export function createWalnutWoodTexture(
   darkVariant = false,
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
 
   ctx.fillStyle = darkVariant ? '#1D110A' : '#3B2214';
-  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillRect(0, 0, 256, 256);
 
-  // Flowing organic grain fibers
-  for (let y = 0; y < 512; y += 2) {
-    const wave = Math.sin(y * 0.045) * 14 + Math.cos(y * 0.017) * 9;
-    const shade = (Math.sin(y * 0.13 + wave * 0.05) + 1) * 0.5;
+  for (let y = 0; y < 256; y += 2) {
+    const wave = Math.sin(y * 0.09) * 8 + Math.cos(y * 0.034) * 5;
+    const shade = (Math.sin(y * 0.24 + wave * 0.05) + 1) * 0.5;
     const alpha = 0.08 + shade * 0.14;
     ctx.fillStyle = shade > 0.5 ? `rgba(14, 7, 3, ${alpha})` : `rgba(124, 74, 38, ${alpha * 0.72})`;
-    ctx.fillRect(0, y, 512, 2);
+    ctx.fillRect(0, y, 256, 2);
   }
 
-  // Subtle horizontal wood rings & pore flecks
-  ctx.lineWidth = 1.4;
-  for (let i = 0; i < 42; i++) {
-    const baseY = (i / 42) * 512;
+  ctx.lineWidth = 1.1;
+  for (let i = 0; i < 24; i++) {
+    const baseY = (i / 24) * 256;
     ctx.strokeStyle = i % 3 === 0 ? 'rgba(14, 6, 3, 0.28)' : 'rgba(138, 86, 46, 0.15)';
     ctx.beginPath();
-    for (let x = 0; x <= 512; x += 16) {
+    for (let x = 0; x <= 256; x += 16) {
       const offset =
-        Math.sin(x * 0.012 + i * 0.7) * 6 + Math.sin(x * 0.032 + i * 1.3) * 2.5;
+        Math.sin(x * 0.024 + i * 0.7) * 4 + Math.sin(x * 0.064 + i * 1.3) * 1.6;
       if (x === 0) ctx.moveTo(x, baseY + offset);
       else ctx.lineTo(x, baseY + offset);
     }
@@ -72,98 +70,72 @@ export function createWalnutWoodTexture(
  */
 export function createOakFloorTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
 
   ctx.fillStyle = '#362317';
-  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillRect(0, 0, 256, 256);
 
-  const plankH = 64;
+  const plankH = 32;
   for (let row = 0; row < 8; row++) {
     const y = row * plankH;
-    const offset = (row % 2) * 128;
+    const offset = (row % 2) * 64;
     for (let col = -1; col < 3; col++) {
-      const x = col * 256 + offset;
+      const x = col * 128 + offset;
       const tone = ((row * 7 + col * 13) % 5) - 2;
-      const r = 58 + tone * 5;
-      const g = 37 + tone * 3;
-      const b = 24 + tone * 2;
-      ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-      ctx.fillRect(x + 1, y + 1, 254, plankH - 2);
-
-      // Fine grain lines per plank
-      ctx.strokeStyle = 'rgba(22, 12, 7, 0.22)';
-      ctx.lineWidth = 1;
-      for (let gLine = 6; gLine < plankH - 4; gLine += 8) {
-        ctx.beginPath();
-        ctx.moveTo(x + 2, y + gLine);
-        ctx.lineTo(x + 252, y + gLine + Math.sin(row + gLine) * 1.5);
-        ctx.stroke();
-      }
+      ctx.fillStyle = `rgb(${58 + tone * 5}, ${37 + tone * 3}, ${24 + tone * 2})`;
+      ctx.fillRect(x + 1, y + 1, 126, plankH - 2);
     }
   }
 
   return configureColorTexture(canvas, maxAnisotropy, 4, 4);
 }
 
-/**
- * Warm classical woven study rug texture.
- */
 export function createStudyRugTexture(maxAnisotropy: number): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
 
-  // Deep crimson-terracotta wool base
   ctx.fillStyle = '#5E2422';
-  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillRect(0, 0, 256, 256);
 
-  // Ornamental gold & cream inner borders
   ctx.strokeStyle = '#C9A263';
-  ctx.lineWidth = 14;
-  ctx.strokeRect(24, 24, 464, 464);
+  ctx.lineWidth = 7;
+  ctx.strokeRect(12, 12, 232, 232);
 
   ctx.strokeStyle = '#23333E';
-  ctx.lineWidth = 22;
-  ctx.strokeRect(48, 48, 416, 416);
+  ctx.lineWidth = 11;
+  ctx.strokeRect(24, 24, 208, 208);
 
   ctx.strokeStyle = '#DFC698';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(68, 68, 376, 376);
+  ctx.lineWidth = 2;
+  ctx.strokeRect(34, 34, 188, 188);
 
-  // Central geometric medallion
   ctx.save();
-  ctx.translate(256, 256);
+  ctx.translate(128, 128);
   ctx.fillStyle = '#243540';
   ctx.beginPath();
-  ctx.moveTo(0, -110);
-  ctx.lineTo(86, 0);
-  ctx.lineTo(0, 110);
-  ctx.lineTo(-86, 0);
+  ctx.moveTo(0, -55);
+  ctx.lineTo(43, 0);
+  ctx.lineTo(0, 55);
+  ctx.lineTo(-43, 0);
   ctx.closePath();
   ctx.fill();
   ctx.strokeStyle = '#D7B270';
-  ctx.lineWidth = 5;
+  ctx.lineWidth = 2.5;
   ctx.stroke();
 
   ctx.fillStyle = '#8F462A';
   ctx.beginPath();
-  ctx.moveTo(0, -56);
-  ctx.lineTo(44, 0);
-  ctx.lineTo(0, 56);
-  ctx.lineTo(-44, 0);
+  ctx.moveTo(0, -28);
+  ctx.lineTo(22, 0);
+  ctx.lineTo(0, 28);
+  ctx.lineTo(-22, 0);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
-
-  // Subtle woven linen cross-hatch
-  ctx.fillStyle = 'rgba(255, 245, 225, 0.04)';
-  for (let i = 0; i < 512; i += 4) {
-    ctx.fillRect(i, 0, 1, 512);
-    ctx.fillRect(0, i, 512, 1);
-  }
 
   return configureColorTexture(canvas, maxAnisotropy, 1, 1);
 }
