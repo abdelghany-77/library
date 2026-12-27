@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="46%" r="58%">
+      <stop offset="0%" stop-color="#352216"/>
+      <stop offset="100%" stop-color="#20130B"/>
+    </radialGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F6DC97"/>
+      <stop offset="50%" stop-color="#E0B160"/>
+      <stop offset="100%" stop-color="#B97532"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bgGrad)"/>
+  <g fill="url(#goldGrad)">
+    <!-- Open book base wings -->
+    <path d="M256 350c-36-22-86-34-142-30l18-24c48-2 92 10 124 34 32-24 76-36 124-34l18 24c-56-4-106 8-142 30z"/>
+    <path d="M256 372c-16 0-24-8-28-14-34-18-80-28-126-24l12-16c44-2 88 8 118 26 6 4 14 8 24 8s18-4 24-8c30-18 74-28 118-26l12 16c-46-4-92 6-126 24-4 6-12 14-28 14z"/>
+    <!-- Left sweeping leaf-page -->
+    <path d="M248 326c-4-74-52-104-106-138-18-12-26-26-28-46 32 34 62 46 94 64 28 16 42 50 44 120h-4z"/>
+    <path d="M240 318c-22-48-76-66-106-114 26 20 68 38 94 68 10 12 14 26 12 46z"/>
+    <!-- Right sweeping leaf-page -->
+    <path d="M264 326c4-74 52-104 106-138 18-12 26-26 28-46-32 34-62 46-94 64-28 16-42 50-44 120h4z"/>
+    <path d="M272 318c22-48 76-66 106-114-26 20-68 38-94 68-10 12-14 26-12 46z"/>
+    <!-- Central calligraphy nib -->
+    <path d="M256 120l26 52-12 34h-28l-12-34 26-52zm0 24c-3 0-5 2-5 5v26a8 8 0 1 0 10 0v-26c0-3-2-5-5-5z"/>
+    <rect x="241" y="212" width="30" height="8" rx="4"/>
+    <path d="M243 226h26l-13 56-13-56z"/>
+    <!-- Subtle crescent embrace -->
+    <path d="M220 176a40 40 0 0 0 16 46c-18-4-32-22-28-44 2-8 6-14 12-18-2 5-2 10 0 16z"/>
+    <path d="M292 176a40 40 0 0 1-16 46c18-4 32-22 28-44-2-8-6-14-12-18 2 5 2 10 0 16z"/>
+  </g>
+</svg>

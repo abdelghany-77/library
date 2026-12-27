@@ -35,7 +35,9 @@ import {ProgressView} from './components/ProgressView';
 import {SettingsView} from './components/SettingsView';
 import {BookDetailSheet} from './components/BookDetailSheet';
 import {BookReader} from './components/BookReader';
+import {PWAInstallButton} from './components/PWAInstallButton';
 import {normalizeSearchText} from './utils/fuzzySearch';
+import waraqLogo from './assets/images/waraq_app_logo_1798379620879.jpg';
 
 type ActiveTab = 'library' | 'explore' | 'progress' | 'settings';
 
@@ -249,13 +251,20 @@ export default function App() {
       {/* Top Bar (Strict 3-Zone Contract on Desktop, Compact 48px App Bar on Mobile) */}
       <header className="sticky top-0 z-30 border-b border-[#DDD1BC] dark:border-[#2A2520] bg-[#F6F0E4]/95 dark:bg-[#141210]/95 backdrop-blur-md pt-safe">
         <div className="mx-auto flex h-12 md:h-14 max-w-6xl items-center justify-between gap-8 px-4 sm:px-6">
-          {/* Zone 1: Single Wordmark */}
+          {/* Zone 1: Brand Emblem + Wordmark */}
           <button
             type="button"
             onClick={() => setActiveTab('library')}
-            className="font-arabic-book text-xl md:text-2xl font-bold tracking-tight text-[#241C16] dark:text-[#F4ECE0] whitespace-nowrap shrink-0 min-h-[44px] flex items-center"
+            className="min-h-[44px] flex items-center gap-2.5 whitespace-nowrap shrink-0 group"
           >
-            وَرَق
+            <img
+              src={waraqLogo}
+              alt="شعار وَرَق"
+              className="h-8 w-8 rounded-lg object-cover border border-[#C98A4B]/45 shadow-sm transition-transform duration-200 group-hover:scale-105"
+            />
+            <span className="font-arabic-book text-xl md:text-2xl font-bold tracking-tight text-[#241C16] dark:text-[#F4ECE0]">
+              وَرَق
+            </span>
           </button>
 
           {/* Zone 2: Clean Desktop Navigation Links */}
@@ -279,25 +288,28 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Single Contextual Action (Night / Day Switch) */}
-          <button
-            type="button"
-            onClick={() => setAppNightMode((v) => !v)}
-            aria-label={appNightMode ? 'التبديل للوضع النهاري' : 'التبديل للوضع الليلي'}
-            className="min-h-[40px] px-3.5 rounded-xl bg-[#EDE4D3] hover:bg-[#E2D5BE] dark:bg-[#221E1A] dark:hover:bg-[#2D2722] text-xs font-bold text-[#241C16] dark:text-[#DFD6C7] inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
-          >
-            {appNightMode ? (
-              <>
-                <Sun className="h-4 w-4 text-[#C98A4B]" />
-                <span>نهاري</span>
-              </>
-            ) : (
-              <>
-                <Moon className="h-4 w-4 text-[#9A5B25]" />
-                <span>ليلي</span>
-              </>
-            )}
-          </button>
+          {/* Zone 3: Contextual Actions (Install when available + Night / Day Switch) */}
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton variant="compact" />
+            <button
+              type="button"
+              onClick={() => setAppNightMode((v) => !v)}
+              aria-label={appNightMode ? 'التبديل للوضع النهاري' : 'التبديل للوضع الليلي'}
+              className="min-h-[40px] px-3.5 rounded-xl bg-[#EDE4D3] hover:bg-[#E2D5BE] dark:bg-[#221E1A] dark:hover:bg-[#2D2722] text-xs font-bold text-[#241C16] dark:text-[#DFD6C7] inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+            >
+              {appNightMode ? (
+                <>
+                  <Sun className="h-4 w-4 text-[#C98A4B]" />
+                  <span>نهاري</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="h-4 w-4 text-[#9A5B25]" />
+                  <span>ليلي</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </header>
 

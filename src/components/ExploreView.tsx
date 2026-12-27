@@ -16,6 +16,7 @@ import {
   searchOnlineBooks,
 } from '../services/onlineBooks';
 import {pickCoverAccent} from '../services/bookParser';
+import {saveBook} from '../services/storage';
 import {normalizeSearchText} from '../utils/fuzzySearch';
 import {BookCoverArt} from './BookCoverArt';
 
@@ -116,7 +117,6 @@ export function ExploreView({
     setActionError(null);
     try {
       const {book, content} = await downloadOnlineBook(item, targetShelf);
-      const {saveBook} = await import('../services/storage');
       await saveBook(book, content);
       onBookImported(book, false);
       setToastMsg(`تم حفظ «${book.title}» في مكتبتك للقراءة بدون إنترنت.`);

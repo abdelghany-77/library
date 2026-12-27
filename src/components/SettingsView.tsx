@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type {ReaderSettings, ReaderTheme} from '../types/book';
 import {exportProgressBackup, importProgressBackup} from '../services/storage';
+import {PWAInstallButton} from './PWAInstallButton';
 
 interface SettingsViewProps {
   appNightMode: boolean;
@@ -84,6 +85,9 @@ export function SettingsView({
           {statusMessage}
         </div>
       )}
+
+      {/* Install on Phone (PWA Add to Home Screen with Waraq Icon) */}
+      <PWAInstallButton variant="card" />
 
       {/* Theme & Night Mode Preferences */}
       <section className="rounded-2xl bg-[#FAF6EE] dark:bg-[#1B1815] border border-[#DDD1BC] dark:border-[#2E2924] p-5 space-y-5">

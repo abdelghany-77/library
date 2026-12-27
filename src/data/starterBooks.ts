@@ -1,4 +1,8 @@
 import type {Book, BookContent} from '../types/book';
+import coverKalila from '../assets/images/cover_kalila_wa_dimna_1798369719030.jpg';
+import coverHayy from '../assets/images/cover_hayy_ibn_yaqzan_1798369719446.jpg';
+import coverSherlock from '../assets/images/cover_sherlock_holmes_1798369720445.jpg';
+import coverMeditations from '../assets/images/cover_meditations_1798369720617.jpg';
 
 export interface StarterBookBundle {
   book: Book;
@@ -13,7 +17,7 @@ export const STARTER_BOOKS: StarterBookBundle[] = [
       author: 'عبد الله بن المقفع',
       language: 'ar',
       direction: 'rtl',
-      coverUrl: '/src/assets/images/cover_kalila_wa_dimna_1798369719030.jpg',
+      coverUrl: coverKalila,
       coverAccent: '#1E3252',
       category: 'أدب عربي كلاسيكي',
       shelf: 'أدب وروايات',
@@ -94,7 +98,7 @@ export const STARTER_BOOKS: StarterBookBundle[] = [
       author: 'ابن طفيل الأندلسي',
       language: 'ar',
       direction: 'rtl',
-      coverUrl: '/src/assets/images/cover_hayy_ibn_yaqzan_1798369719446.jpg',
+      coverUrl: coverHayy,
       coverAccent: '#8C6239',
       category: 'فلسفة وتأمل',
       shelf: 'فكر وفلسفة',
@@ -154,7 +158,7 @@ export const STARTER_BOOKS: StarterBookBundle[] = [
       author: 'Arthur Conan Doyle',
       language: 'en',
       direction: 'ltr',
-      coverUrl: '/src/assets/images/cover_sherlock_holmes_1798369720445.jpg',
+      coverUrl: coverSherlock,
       coverAccent: '#1D4334',
       category: 'Classic Mystery',
       shelf: 'كلاسيكيات عالمية',
@@ -229,7 +233,7 @@ export const STARTER_BOOKS: StarterBookBundle[] = [
       author: 'Marcus Aurelius',
       language: 'en',
       direction: 'ltr',
-      coverUrl: '/src/assets/images/cover_meditations_1798369720617.jpg',
+      coverUrl: coverMeditations,
       coverAccent: '#5C2630',
       category: 'Stoic Philosophy',
       shelf: 'فكر وفلسفة',
