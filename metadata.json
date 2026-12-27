@@ -1,0 +1,6 @@
+{
+  "name": "وَرَق — قارئ الكتب الشخصي",
+  "description": "تطبيق قراءة كتب عربي وإنجليزي يحاكي الكتاب الورقي الحقيقي مع تقليب صفحات واقعي ووضع ليلي مريح ومكتبة شخصية منظمة وتتبع دقيق لتقدم القراءة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

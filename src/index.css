@@ -1,0 +1,169 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --paper-bg: #F6F0E4;
+    --paper-surface: #EDE4D3;
+    --paper-border: #DDD1BC;
+    --ink-primary: #241C16;
+    --ink-muted: #6C5D4E;
+    --accent-brass: #9A5B25;
+    --ribbon-red: #8F2D2D;
+    --wood-top: #7A5438;
+    --wood-face: #5B3C26;
+    --wood-shadow: #352113;
+  }
+
+  .dark {
+    --paper-bg: #141210;
+    --paper-surface: #1E1B18;
+    --paper-border: #2E2924;
+    --ink-primary: #DFD6C7;
+    --ink-muted: #9E9282;
+    --accent-brass: #C98A4B;
+    --ribbon-red: #B24444;
+    --wood-top: #3E2A1C;
+    --wood-face: #2A1C12;
+    --wood-shadow: #0E0906;
+  }
+
+  html,
+  body {
+    font-family: 'Tajawal', system-ui, -apple-system, sans-serif;
+    background-color: var(--paper-bg);
+    color: var(--ink-primary);
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.font-arabic-book {
+  font-family: 'Amiri', Georgia, serif;
+}
+
+.font-arabic-modern {
+  font-family: 'Cairo', 'Tajawal', sans-serif;
+}
+
+.font-english-book {
+  font-family: 'Lora', Georgia, serif;
+}
+
+.font-ui {
+  font-family: 'Tajawal', system-ui, sans-serif;
+}
+
+/* Lightweight GPU-friendly subtle paper sheen (no heavy SVG feTurbulence filter) */
+.paper-grain {
+  background-image: radial-gradient(rgba(120, 86, 48, 0.03) 1px, transparent 0);
+  background-size: 16px 16px;
+}
+
+/* Tactile wooden bookshelf ledge */
+.wooden-shelf-ledge {
+  background: linear-gradient(
+    180deg,
+    var(--wood-top) 0%,
+    var(--wood-face) 42%,
+    var(--wood-shadow) 100%
+  );
+  box-shadow:
+    0 10px 22px -6px rgba(24, 14, 6, 0.42),
+    inset 0 1px 0 rgba(255, 232, 198, 0.22);
+}
+
+/* Physical hardcover spine & page edge illusion on library books */
+.book-cover-3d {
+  box-shadow:
+    -4px 6px 14px rgba(25, 16, 8, 0.28),
+    -1px 2px 4px rgba(25, 16, 8, 0.2),
+    inset 4px 0 6px rgba(255, 255, 255, 0.14),
+    inset -3px 0 8px rgba(0, 0, 0, 0.28);
+}
+
+.book-cover-3d-rtl {
+  box-shadow:
+    4px 6px 14px rgba(25, 16, 8, 0.28),
+    1px 2px 4px rgba(25, 16, 8, 0.2),
+    inset -4px 0 6px rgba(255, 255, 255, 0.14),
+    inset 3px 0 8px rgba(0, 0, 0, 0.28);
+}
+
+/* Book reader 3D stage */
+.book-stage {
+  perspective: 2400px;
+  perspective-origin: 50% 50%;
+}
+
+.book-leaf {
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  will-change: transform;
+}
+
+.book-leaf-back {
+  transform: rotateY(180deg);
+  backface-visibility: hidden;
+}
+
+/* Realistic page-edge paper stack */
+.page-stack-right {
+  box-shadow:
+    2px 0 0 #E5DAC4,
+    3px 0 0 #CFC1A7,
+    5px 0 0 #E5DAC4,
+    6px 0 0 #C8B99D,
+    8px 0 18px rgba(32, 20, 10, 0.18);
+}
+
+.page-stack-left {
+  box-shadow:
+    -2px 0 0 #E5DAC4,
+    -3px 0 0 #CFC1A7,
+    -5px 0 0 #E5DAC4,
+    -6px 0 0 #C8B99D,
+    -8px 0 18px rgba(32, 20, 10, 0.18);
+}
+
+.dark .page-stack-right {
+  box-shadow:
+    2px 0 0 #26221E,
+    3px 0 0 #1A1714,
+    5px 0 0 #24201C,
+    6px 0 0 #161310,
+    8px 0 22px rgba(0, 0, 0, 0.55);
+}
+
+.dark .page-stack-left {
+  box-shadow:
+    -2px 0 0 #26221E,
+    -3px 0 0 #1A1714,
+    -5px 0 0 #24201C,
+    -6px 0 0 #161310,
+    -8px 0 22px rgba(0, 0, 0, 0.55);
+}
+
+/* Safe area padding for Android Capacitor bars without inflating desktop/standard mobile height */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Hide scrollbars on horizontal filter rails while keeping touch scroll */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .book-leaf {
+    transition-duration: 120ms !important;
+  }
+}
