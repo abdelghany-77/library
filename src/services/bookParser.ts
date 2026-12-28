@@ -5,10 +5,12 @@ import type {Book, BookChapter, BookContent, BookLanguage, BookSource} from '../
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
+const PDF_ASSET_BASE = import.meta.env.BASE_URL || '/';
+
 export const PDFJS_DOC_OPTIONS = {
-  cMapUrl: './pdfjs/cmaps/',
+  cMapUrl: `${PDF_ASSET_BASE}pdfjs/cmaps/`,
   cMapPacked: true,
-  standardFontDataUrl: './pdfjs/standard_fonts/',
+  standardFontDataUrl: `${PDF_ASSET_BASE}pdfjs/standard_fonts/`,
   // Render embedded Arabic/TrueType/CFF font glyphs directly as exact vector paths on canvas.
   // Prevents Chrome/Android HarfBuzz from re-shaping pre-positioned Arabic glyphs (which causes
   // overlapping and split letters in Calibre/Word/InDesign Arabic PDFs).
