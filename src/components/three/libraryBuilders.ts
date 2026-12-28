@@ -38,6 +38,9 @@ export interface LibrarySceneArtifacts {
   hitMeshes: THREE.Mesh[];
   warmLights: THREE.PointLight[];
   lampShadeMaterial: THREE.MeshStandardMaterial;
+  lampGlowMaterial: THREE.MeshBasicMaterial;
+  dustMaterial: THREE.PointsMaterial;
+  dustPoints: THREE.Points;
   shelfStripMaterials: THREE.MeshStandardMaterial[];
   dispose: () => void;
 }
@@ -698,10 +701,16 @@ export function buildLibraryScene(
     strip.position.set(0, shelfTopY + SHELF_SPACING - SHELF_THICKNESS - 0.012, BOOKCASE_DEPTH / 2 - 0.12);
     bookcaseGroup.add(strip);
 
-    // Gather user's real books belonging to this shelf (currently reading first!)
+    // Gather user's real books belonging to this shelf (respecting custom shelfOrder first!)
     const shelfBooks = books
       .filter((b) => b.shelf === shelfName)
       .sort((a, b) => {
+        const hasOrderA = typeof a.shelfOrder === 'number';
+        const hasOrderB = typeof b.shelfOrder === 'number';
+        if (hasOrderA && hasOrderB && a.shelfOrder !== b.shelfOrder) {
+          return (a.shelfOrder as number) - (b.shelfOrder as number);
+        }
+        if (hasOrderA !== hasOrderB) return hasOrderA ? -1 : 1;
         const scoreA = a.status === 'reading' ? 2 : a.lastReadAt ? 1 : 0;
         const scoreB = b.status === 'reading' ? 2 : b.lastReadAt ? 1 : 0;
         if (scoreB !== scoreA) return scoreB - scoreA;
@@ -867,13 +876,55 @@ export function buildLibraryScene(
   rootGroup.add(tableGroup);
 
   // Warm reading lamp pool light + bookcase gallery accent light
-  const lampLight = new THREE.PointLight('#FFBA6B', 2.6, 8.0, 1.7);
+  const lampLight = new THREE.PointLight('#FFBA6B', 2.6, 8.5, 1.65);
   lampLight.position.set(BOOKCASE_WIDTH / 2 + 0.58, 1.34, 0.78);
   rootGroup.add(lampLight);
 
-  const galleryWarmLight = new THREE.PointLight('#FFD194', 1.5, 9.0, 1.6);
+  const galleryWarmLight = new THREE.PointLight('#FFD194', 1.5, 9.5, 1.55);
   galleryWarmLight.position.set(0, bookcaseHeight - 0.2, 2.3);
   rootGroup.add(galleryWarmLight);
+
+  // Soft warm volumetric light cone beneath the Banker's Lamp (visible in golden sunset & night lamp modes)
+  const lampGlowGeo = new THREE.ConeGeometry(0.68, 0.92, 24, 1, true);
+  const lampGlowMaterial = new THREE.MeshBasicMaterial({
+    color: new THREE.Color('#FFBE6B'),
+    transparent: true,
+    opacity: 0.14,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  disposables.geometries.push(lampGlowGeo);
+  disposables.materials.push(lampGlowMaterial);
+  const lampGlowCone = new THREE.Mesh(lampGlowGeo, lampGlowMaterial);
+  lampGlowCone.position.set(BOOKCASE_WIDTH / 2 + 0.65, 1.04, 0.66);
+  rootGroup.add(lampGlowCone);
+
+  // Subtle floating dust motes catching sunlight / warm desk-lamp beam
+  const dustCount = 56;
+  const dustPositions = new Float32Array(dustCount * 3);
+  for (let i = 0; i < dustCount; i++) {
+    const sx = seededUnit(`dust-x-${i}`, 3);
+    const sy = seededUnit(`dust-y-${i}`, 7);
+    const sz = seededUnit(`dust-z-${i}`, 13);
+    dustPositions[i * 3] = (sx - 0.5) * (BOOKCASE_WIDTH + 1.8);
+    dustPositions[i * 3 + 1] = 0.5 + sy * (bookcaseHeight + 0.2);
+    dustPositions[i * 3 + 2] = 0.2 + sz * 1.9;
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
+  const dustMaterial = new THREE.PointsMaterial({
+    color: new THREE.Color('#FFE0A6'),
+    size: 0.026,
+    transparent: true,
+    opacity: 0.32,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  disposables.geometries.push(dustGeo);
+  disposables.materials.push(dustMaterial);
+  const dustPoints = new THREE.Points(dustGeo, dustMaterial);
+  rootGroup.add(dustPoints);
 
   const dispose = () => {
     disposables.geometries.forEach((g) => g.dispose());
@@ -888,6 +939,9 @@ export function buildLibraryScene(
     hitMeshes,
     warmLights: [lampLight, galleryWarmLight],
     lampShadeMaterial,
+    lampGlowMaterial,
+    dustMaterial,
+    dustPoints,
     shelfStripMaterials,
     dispose,
   };

@@ -160,6 +160,8 @@ export async function updateBookProgress(
       | 'bookmarks'
       | 'highlights'
       | 'shelf'
+      | 'shelfOrder'
+      | 'coverAccent'
     >
   >,
 ): Promise<Book | null> {

@@ -1,4 +1,5 @@
 import {lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject} from 'react';
+import {Capacitor} from '@capacitor/core';
 import {
   Link,
   Navigate,
@@ -7,6 +8,7 @@ import {
   Routes,
   useLocation,
   useNavigate,
+  useNavigationType,
   useParams,
   useSearchParams,
 } from 'react-router-dom';
@@ -48,7 +50,17 @@ import {BookDetailSheet} from './components/BookDetailSheet';
 import {NotFoundView} from './components/NotFoundView';
 import {PWAInstallButton} from './components/PWAInstallButton';
 import {normalizeSearchText} from './utils/fuzzySearch';
+import {runRegisteredBackHandlers} from './utils/backNavigation';
 import waraqLogo from './assets/images/waraq_app_logo_1798379620879.jpg';
+
+function safeDecodeParam(raw?: string): string {
+  if (!raw) return '';
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
 
 const BookReader = lazy(() =>
   import('./components/BookReader').then((m) => ({default: m.BookReader})),
@@ -95,7 +107,7 @@ function BookReaderRoute({
   const navigate = useNavigate();
   const location = useLocation();
 
-  const decodedId = rawBookId ? decodeURIComponent(rawBookId) : '';
+  const decodedId = safeDecodeParam(rawBookId);
   const book = useMemo(() => books.find((b) => b.id === decodedId) || null, [books, decodedId]);
 
   const targetPageParam = searchParams.get('page');
@@ -211,7 +223,7 @@ function BookDetailRouteOverlay({
   const {bookId: rawBookId} = useParams<{bookId: string}>();
   const navigate = useNavigate();
   const location = useLocation();
-  const decodedId = rawBookId ? decodeURIComponent(rawBookId) : '';
+  const decodedId = safeDecodeParam(rawBookId);
   const detailBook = useMemo(() => books.find((b) => b.id === decodedId) || null, [books, decodedId]);
 
   useEffect(() => {
@@ -256,6 +268,7 @@ function BookDetailRouteOverlay({
 export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
+  const navigationType = useNavigationType();
 
   const [books, setBooks] = useState<Book[]>([]);
   const [sessions, setSessions] = useState<ReadingSession[]>([]);
@@ -268,10 +281,25 @@ export default function App() {
 
   const preloadedContentRef = useRef<{bookId: string; content: BookContent} | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
+  const navDepthRef = useRef<number>(0);
+  const lastBackPressRef = useRef<number>(0);
+  const pwaRearmTimerRef = useRef<number | null>(null);
+  const pwaGuardArmedRef = useRef<boolean>(false);
+  const locationRef = useRef(location);
+  locationRef.current = location;
 
   const isReaderRoute = location.pathname.startsWith('/read/');
   const isLibraryActive =
     location.pathname === '/' || location.pathname.startsWith('/book/');
+
+  // Track real in-app navigation stack depth so Back never escapes Waraq while inside sub-pages
+  useEffect(() => {
+    if (navigationType === 'PUSH') {
+      navDepthRef.current += 1;
+    } else if (navigationType === 'POP') {
+      navDepthRef.current = Math.max(0, navDepthRef.current - 1);
+    }
+  }, [location.key, navigationType]);
 
   // Update document title & scroll position smoothly on route changes
   useEffect(() => {
@@ -334,8 +362,80 @@ export default function App() {
   const showNotice = useCallback((msg: string) => {
     setGlobalNotice(msg);
     if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
-    noticeTimerRef.current = window.setTimeout(() => setGlobalNotice(null), 3200);
+    noticeTimerRef.current = window.setTimeout(() => setGlobalNotice(null), 2600);
   }, []);
+
+  // Android native hardware/gesture Back handler (invoked by MainActivity.java OnBackPressedCallback)
+  useEffect(() => {
+    window.__waraqHandleHardwareBack = () => {
+      // 1. Close any open reader panel/drawer/modal first
+      if (runRegisteredBackHandlers()) {
+        return 'handled';
+      }
+
+      // 2. Navigate back inside the app whenever not on the home library screen
+      if (locationRef.current.pathname !== '/') {
+        if (navDepthRef.current > 0) {
+          navigate(-1);
+        } else {
+          navigate('/', {replace: true});
+        }
+        return 'handled';
+      }
+
+      // 3. Home screen: require double Back within 2.2s before minimizing app
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 2200) {
+        return 'exit';
+      }
+      lastBackPressRef.current = now;
+      showNotice('اضغط زر الرجوع مرة أخرى للخروج من التطبيق');
+      return 'handled';
+    };
+
+    return () => {
+      delete window.__waraqHandleHardwareBack;
+    };
+  }, [navigate, showNotice]);
+
+  // Installed Android/iOS Standalone PWA double-back-to-exit guard on Home route (/)
+  useEffect(() => {
+    if (Capacitor.isNativePlatform()) return;
+    const isStandalonePwa =
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      (window.navigator as Navigator & {standalone?: boolean}).standalone === true;
+    if (!isStandalonePwa) return;
+
+    const historyIdx =
+      typeof window.history.state?.idx === 'number' ? window.history.state.idx : 0;
+    const routeState = location.state as {__waraqExitGuard?: boolean} | null;
+
+    // Initial launch on '/': arm a single guard entry so accidental Back swipe doesn't close PWA
+    if (location.pathname === '/' && historyIdx === 0 && !routeState?.__waraqExitGuard) {
+      if (!pwaGuardArmedRef.current) {
+        pwaGuardArmedRef.current = true;
+        navigate('/', {state: {__waraqExitGuard: true}});
+        return;
+      }
+
+      // User pressed Back from the guarded '/' entry -> show confirmation & allow 2nd press within 2.2s to exit
+      if (navigationType === 'POP') {
+        const now = Date.now();
+        if (now - lastBackPressRef.current >= 2200) {
+          lastBackPressRef.current = now;
+          showNotice('اضغط زر الرجوع مرة أخرى للخروج من التطبيق');
+          if (pwaRearmTimerRef.current) window.clearTimeout(pwaRearmTimerRef.current);
+          pwaRearmTimerRef.current = window.setTimeout(() => {
+            const curIdx =
+              typeof window.history.state?.idx === 'number' ? window.history.state.idx : 0;
+            if (locationRef.current.pathname === '/' && curIdx === 0) {
+              navigate('/', {state: {__waraqExitGuard: true}});
+            }
+          }, 2300);
+        }
+      }
+    }
+  }, [location.pathname, location.state, navigate, navigationType, showNotice]);
 
   const handleOpenBook = useCallback(
     async (book: Book, targetPage?: number) => {
@@ -371,6 +471,51 @@ export default function App() {
         .sort((a, b) => (b.lastReadAt || b.addedAt) - (a.lastReadAt || a.addedAt)),
     );
   }, []);
+
+  const handleMoveBookInShelf = useCallback(
+    async (bookId: string, direction: 'left' | 'right') => {
+      const target = books.find((b) => b.id === bookId);
+      if (!target) return;
+
+      // Build current 3D shelf order exactly matching libraryBuilders.ts sorting
+      const shelfBooks = books
+        .filter((b) => b.shelf === target.shelf)
+        .sort((a, b) => {
+          const hasA = typeof a.shelfOrder === 'number';
+          const hasB = typeof b.shelfOrder === 'number';
+          if (hasA && hasB && a.shelfOrder !== b.shelfOrder) {
+            return (a.shelfOrder as number) - (b.shelfOrder as number);
+          }
+          if (hasA !== hasB) return hasA ? -1 : 1;
+          const scoreA = a.status === 'reading' ? 2 : a.lastReadAt ? 1 : 0;
+          const scoreB = b.status === 'reading' ? 2 : b.lastReadAt ? 1 : 0;
+          if (scoreB !== scoreA) return scoreB - scoreA;
+          return (b.lastReadAt || b.addedAt) - (a.lastReadAt || a.addedAt);
+        });
+
+      const currentIdx = shelfBooks.findIndex((b) => b.id === bookId);
+      if (currentIdx === -1) return;
+      // In 3D shelf X-axis: smaller index is further left (-X), larger index is further right (+X)
+      const swapIdx = direction === 'right' ? currentIdx + 1 : currentIdx - 1;
+      if (swapIdx < 0 || swapIdx >= shelfBooks.length) return;
+
+      const reordered = [...shelfBooks];
+      const [moved] = reordered.splice(currentIdx, 1);
+      reordered.splice(swapIdx, 0, moved);
+
+      // Persist clean sequential shelfOrder indices for all books on this shelf
+      const orderMap = new Map<string, number>();
+      reordered.forEach((b, idx) => orderMap.set(b.id, idx));
+
+      setBooks((prev) =>
+        prev.map((b) => (orderMap.has(b.id) ? {...b, shelfOrder: orderMap.get(b.id)} : b)),
+      );
+      await Promise.all(
+        reordered.map((b, idx) => updateBookProgress(b.id, {shelfOrder: idx})),
+      );
+    },
+    [books],
+  );
 
   const handleSaveReaderProgress = useCallback(
     (
@@ -494,6 +639,8 @@ export default function App() {
       nightMode={appNightMode}
       onOpenBook={(book) => void handleOpenBook(book)}
       onSelectBookDetails={handleSelectBookDetails}
+      onUpdateBook={handleUpdateBook}
+      onMoveBookInShelf={handleMoveBookInShelf}
       onAddShelf={handleAddShelf}
       onGoExplore={() => navigate('/explore')}
       onQuickImportFile={(file) => {

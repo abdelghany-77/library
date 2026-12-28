@@ -37,6 +37,7 @@ export interface Book {
   coverAccent: string;
   category: string;
   shelf: string;
+  shelfOrder?: number;
   status: BookStatus;
   source: BookSource;
   description?: string;

@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Clock,
   FolderOpen,
+  Palette,
   Quote,
   RotateCcw,
   Trash2,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import type {Book, BookStatus} from '../types/book';
 import {estimateRemainingMinutes, formatReadingDuration} from '../services/pagination';
+import {ARCHIVAL_COVER_SWATCHES} from '../utils/coverPalette';
 import {BookCoverArt} from './BookCoverArt';
 
 interface BookDetailSheetProps {
@@ -305,6 +307,34 @@ export function BookDetailSheet({
                     >
                       {shelf}
                     </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-[var(--ink-secondary)] flex items-center gap-1.5">
+                <Palette className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                <span>لون الغلاف والعمود في المكتبة</span>
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {ARCHIVAL_COVER_SWATCHES.map((swatch) => {
+                  const active = book.coverAccent?.toLowerCase() === swatch.color.toLowerCase();
+                  return (
+                    <button
+                      key={swatch.color}
+                      type="button"
+                      title={swatch.label}
+                      aria-label={`اختيار لون ${swatch.label}`}
+                      aria-pressed={active}
+                      onClick={() => onUpdateBook(book.id, {coverAccent: swatch.color})}
+                      className={`h-8 w-8 rounded-full transition-transform cursor-pointer ${
+                        active
+                          ? 'ring-2 ring-offset-2 ring-[var(--accent-primary)] ring-offset-[var(--surface-elevated)] scale-110'
+                          : 'ring-1 ring-black/20 hover:scale-105'
+                      }`}
+                      style={{backgroundColor: swatch.color}}
+                    />
                   );
                 })}
               </div>

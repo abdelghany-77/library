@@ -6,12 +6,14 @@ import {
   Bookmark,
   ChevronLeft,
   ChevronRight,
+  Headphones,
   List,
   Moon,
   Plus,
   Quote,
   Settings2,
   Sun,
+  Timer,
   Volume2,
   VolumeX,
   X,
@@ -36,6 +38,9 @@ import {
 import {playPaperTurnSound} from '../utils/paperSound';
 import {saveLastPageSyncMirror} from '../services/storage';
 import {hasBrokenArabicPdfTypography, PDFJS_DOC_OPTIONS} from '../services/bookParser';
+import {registerBackHandler} from '../utils/backNavigation';
+import {ambientAudio, type AmbientSoundId} from '../utils/ambientAudio';
+import {FocusAmbientPanel, formatFocusCountdown} from './FocusAmbientPanel';
 import {PdfPageCanvas} from './PdfPageCanvas';
 
 interface BookReaderProps {
@@ -302,12 +307,21 @@ export function BookReader({
   // HUD & Drawers State
   const [hudVisible, setHudVisible] = useState(false);
   const [showSettingsSheet, setShowSettingsSheet] = useState(false);
+  const [showFocusSheet, setShowFocusSheet] = useState(false);
   const [showDrawer, setShowDrawer] = useState<'toc' | 'bookmarks' | 'highlights' | null>(null);
   const [showQuoteInput, setShowQuoteInput] = useState(false);
   const [quoteText, setQuoteText] = useState('');
   const [quoteNote, setQuoteNote] = useState('');
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(book.bookmarks || []);
   const [highlights, setHighlights] = useState<BookHighlight[]>(book.highlights || []);
+
+  // Focus Mode Timer & Offline Ambient Soundscape State
+  const [focusPresetMins, setFocusPresetMins] = useState(25);
+  const [focusRemainingSecs, setFocusRemainingSecs] = useState(25 * 60);
+  const [focusRunning, setFocusRunning] = useState(false);
+  const [ambientSound, setAmbientSound] = useState<AmbientSoundId>('off');
+  const [ambientVolume, setAmbientVolume] = useState(0.45);
+
   const [resumeToast, setResumeToast] = useState<string | null>(() =>
     book.currentPage > 0 && initialPageOverride === undefined
       ? `تم استئناف القراءة من الصفحة ${book.currentPage + 1}`
@@ -319,6 +333,91 @@ export function BookReader({
     const t = setTimeout(() => setResumeToast(null), 2600);
     return () => clearTimeout(t);
   }, [resumeToast]);
+
+  // Countdown tick for active Focus Reading Session
+  useEffect(() => {
+    if (!focusRunning) return;
+    const timer = window.setInterval(() => {
+      setFocusRemainingSecs((prev) => {
+        if (prev <= 1) {
+          setFocusRunning(false);
+          ambientAudio.playCompletionChime();
+          setResumeToast(`أحسنت! أتممت جلسة تركيز لمدة ${focusPresetMins} دقيقة`);
+          return focusPresetMins * 60;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [focusRunning, focusPresetMins]);
+
+  // Always stop ambient audio cleanly when exiting the reader
+  useEffect(() => {
+    return () => {
+      ambientAudio.stop();
+    };
+  }, []);
+
+  const handleSelectAmbientSound = useCallback(
+    (sound: AmbientSoundId) => {
+      setAmbientSound(sound);
+      if (sound === 'off') {
+        ambientAudio.stop();
+      } else {
+        ambientAudio.start(sound, ambientVolume);
+      }
+    },
+    [ambientVolume],
+  );
+
+  const handleChangeAmbientVolume = useCallback((vol: number) => {
+    setAmbientVolume(vol);
+    ambientAudio.setVolume(vol);
+  }, []);
+
+  const handleSelectFocusPreset = useCallback((mins: number) => {
+    setFocusPresetMins(mins);
+    setFocusRemainingSecs(mins * 60);
+    setFocusRunning(false);
+  }, []);
+
+  const handleToggleFocusTimer = useCallback(() => {
+    setFocusRunning((running) => {
+      if (!running && focusRemainingSecs <= 0) {
+        setFocusRemainingSecs(focusPresetMins * 60);
+      }
+      return !running;
+    });
+  }, [focusPresetMins, focusRemainingSecs]);
+
+  const handleResetFocusTimer = useCallback(() => {
+    setFocusRunning(false);
+    setFocusRemainingSecs(focusPresetMins * 60);
+  }, [focusPresetMins]);
+
+  // Close open reader panels/drawers first when Android hardware Back is pressed
+  useEffect(() => {
+    if (!showQuoteInput && !showSettingsSheet && !showFocusSheet && !showDrawer) return;
+    return registerBackHandler(() => {
+      if (showQuoteInput) {
+        setShowQuoteInput(false);
+        return true;
+      }
+      if (showFocusSheet) {
+        setShowFocusSheet(false);
+        return true;
+      }
+      if (showSettingsSheet) {
+        setShowSettingsSheet(false);
+        return true;
+      }
+      if (showDrawer) {
+        setShowDrawer(null);
+        return true;
+      }
+      return false;
+    });
+  }, [showQuoteInput, showFocusSheet, showSettingsSheet, showDrawer]);
 
   // 3D Interactive Page-Turn Physics State
   // flipDirection: 'next' flips the current leaf away to reveal next page;
@@ -1120,6 +1219,22 @@ export function BookReader({
           <div className="flex items-center gap-0.5 shrink-0">
             <button
               type="button"
+              onClick={() => setShowFocusSheet(true)}
+              aria-label="وضع التركيز والأصوات المحيطة"
+              title="وضع التركيز والأصوات المحيطة"
+              className={`min-h-[44px] min-w-[44px] px-2 flex items-center justify-center gap-1 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer ${
+                focusRunning || ambientSound !== 'off' ? 'text-[#C98A4B]' : ''
+              }`}
+            >
+              <Headphones className="h-5 w-5" />
+              {focusRunning && (
+                <span className="text-[11px] font-bold tabular-nums hidden sm:inline">
+                  {formatFocusCountdown(focusRemainingSecs)}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => setShowDrawer('toc')}
               aria-label="الفهرس والعلامات"
               className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
@@ -1165,6 +1280,33 @@ export function BookReader({
           </div>
         </div>
       </header>
+
+      {/* Quiet corner status chip when HUD is hidden & Focus Timer or Ambient Audio is active */}
+      {!hudVisible && (focusRunning || ambientSound !== 'off') && (
+        <button
+          type="button"
+          onClick={() => setShowFocusSheet(true)}
+          aria-label="فتح لوحة التركيز والأصوات"
+          className="fixed top-3 left-3 z-30 min-h-[34px] px-3 rounded-xl border text-[11px] font-bold tabular-nums inline-flex items-center gap-1.5 shadow-sm transition-opacity opacity-85 hover:opacity-100 cursor-pointer"
+          style={{
+            backgroundColor: palette.isDark ? 'rgba(25,22,19,0.9)' : 'rgba(248,242,228,0.92)',
+            color: palette.ink,
+            borderColor: palette.border,
+          }}
+        >
+          {focusRunning ? (
+            <>
+              <Timer className="h-3.5 w-3.5 text-[#C98A4B]" />
+              <span>{formatFocusCountdown(focusRemainingSecs)}</span>
+            </>
+          ) : (
+            <Headphones className="h-3.5 w-3.5 text-[#C98A4B]" />
+          )}
+          {ambientSound !== 'off' && focusRunning && (
+            <Headphones className="h-3 w-3 opacity-70" />
+          )}
+        </button>
+      )}
 
       {/* FLOATING BOTTOM SCRUBBER & CONTROLS HUD */}
       <footer
@@ -1707,6 +1849,22 @@ export function BookReader({
           </form>
         </div>
       )}
+      {/* FOCUS MODE TIMER & AMBIENT SOUNDSCAPES SHEET */}
+      <FocusAmbientPanel
+        open={showFocusSheet}
+        onClose={() => setShowFocusSheet(false)}
+        palette={palette}
+        presetMinutes={focusPresetMins}
+        remainingSeconds={focusRemainingSecs}
+        timerRunning={focusRunning}
+        onSelectPreset={handleSelectFocusPreset}
+        onToggleTimer={handleToggleFocusTimer}
+        onResetTimer={handleResetFocusTimer}
+        ambientSound={ambientSound}
+        ambientVolume={ambientVolume}
+        onSelectSound={handleSelectAmbientSound}
+        onChangeVolume={handleChangeAmbientVolume}
+      />
     </div>
   );
 }

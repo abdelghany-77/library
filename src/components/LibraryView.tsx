@@ -27,6 +27,8 @@ interface LibraryViewProps {
   nightMode: boolean;
   onOpenBook: (book: Book) => void;
   onSelectBookDetails: (book: Book) => void;
+  onUpdateBook: (bookId: string, patch: Partial<Book>) => Promise<void>;
+  onMoveBookInShelf: (bookId: string, direction: 'left' | 'right') => Promise<void>;
   onAddShelf: (name: string) => void;
   onGoExplore: () => void;
   onQuickImportFile: (file: File) => void;
@@ -41,6 +43,8 @@ export function LibraryView({
   nightMode,
   onOpenBook,
   onSelectBookDetails,
+  onUpdateBook,
+  onMoveBookInShelf,
   onAddShelf,
   onGoExplore,
   onQuickImportFile,
@@ -530,9 +534,12 @@ export function LibraryView({
           <Library3DView
             books={filteredBooks}
             shelves={selectedShelf === 'all' ? shelves : [selectedShelf]}
+            allShelves={shelves}
             nightMode={nightMode}
             onOpenBook={onOpenBook}
             onSelectBookDetails={onSelectBookDetails}
+            onUpdateBook={onUpdateBook}
+            onMoveBookInShelf={onMoveBookInShelf}
           />
         </Suspense>
       ) : viewMode === 'shelf' ? (
