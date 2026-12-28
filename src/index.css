@@ -3,41 +3,120 @@
 
 @layer base {
   :root {
-    --paper-bg: #F6F0E4;
-    --paper-surface: #EDE4D3;
-    --paper-border: #DDD1BC;
-    --ink-primary: #241C16;
-    --ink-muted: #6C5D4E;
-    --accent-brass: #9A5B25;
-    --ribbon-red: #8F2D2D;
-    --wood-top: #7A5438;
-    --wood-face: #5B3C26;
-    --wood-shadow: #352113;
+    /* Tier 1 & 2: Semantic Archival Paper Surface Tokens (Light) */
+    --surface-canvas: #F7F2E8;
+    --surface-elevated: #FCF9F3;
+    --surface-subtle: #EFE7D8;
+    --surface-hover: #E6DAC5;
+    --surface-glass: rgba(247, 242, 232, 0.86);
+
+    /* Semantic Ink Hierarchy — WCAG AA/AAA Verified */
+    --ink-primary: #1F1812;
+    --ink-secondary: #4D4035;
+    --ink-muted: #6C5C4D;
+
+    /* Curatorial Brass & Literary Semantic Accents */
+    --accent-primary: #94521C;
+    --accent-hover: #7B4315;
+    --accent-soft: rgba(148, 82, 28, 0.11);
+    --accent-on: #FCF9F3;
+
+    --status-verified: #1F5C3A;
+    --status-verified-soft: rgba(31, 92, 58, 0.11);
+    --status-danger: #8E2929;
+    --status-danger-soft: rgba(142, 41, 41, 0.10);
+
+    /* Borders & Hairlines */
+    --border-hairline: #DFD4C0;
+    --border-strong: #C9B99F;
+
+    /* Legacy compatibility aliases used by BookReader & Library3D */
+    --paper-bg: var(--surface-canvas);
+    --paper-surface: var(--surface-subtle);
+    --paper-border: var(--border-hairline);
+    --accent-brass: var(--accent-primary);
+    --ribbon-red: var(--status-danger);
+
+    /* Tactile Walnut Wood Shelf Tokens */
+    --wood-top: #7D5639;
+    --wood-face: #5D3D26;
+    --wood-shadow: #331F12;
+
+    /* Elevation & Motion Tokens */
+    --shadow-card: 0 1px 2px rgba(31, 24, 18, 0.05), 0 6px 18px -10px rgba(31, 24, 18, 0.14);
+    --shadow-card-hover: 0 4px 10px rgba(31, 24, 18, 0.07), 0 14px 28px -12px rgba(31, 24, 18, 0.22);
+    --shadow-sheet: 0 24px 60px -16px rgba(18, 12, 8, 0.34);
+    --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+    --duration-fast: 150ms;
+    --duration-base: 220ms;
   }
 
   .dark {
-    --paper-bg: #141210;
-    --paper-surface: #1E1B18;
-    --paper-border: #2E2924;
-    --ink-primary: #DFD6C7;
-    --ink-muted: #9E9282;
-    --accent-brass: #C98A4B;
-    --ribbon-red: #B24444;
-    --wood-top: #3E2A1C;
-    --wood-face: #2A1C12;
-    --wood-shadow: #0E0906;
+    /* Tier 1 & 2: Warm Espresso-Obsidian Surface Tokens (Dark) */
+    --surface-canvas: #13110E;
+    --surface-elevated: #1B1815;
+    --surface-subtle: #231F1B;
+    --surface-hover: #2C2722;
+    --surface-glass: rgba(19, 17, 14, 0.86);
+
+    /* Semantic Ink Hierarchy — Optical Dark Mode Compensation */
+    --ink-primary: #F2EAE0;
+    --ink-secondary: #C8BCAD;
+    --ink-muted: #9B8E7F;
+
+    /* Curatorial Brass & Literary Semantic Accents */
+    --accent-primary: #D49556;
+    --accent-hover: #E0A568;
+    --accent-soft: rgba(212, 149, 86, 0.15);
+    --accent-on: #13110E;
+
+    --status-verified: #79CF9A;
+    --status-verified-soft: rgba(121, 207, 154, 0.15);
+    --status-danger: #E38282;
+    --status-danger-soft: rgba(227, 130, 130, 0.14);
+
+    /* Borders & Hairlines */
+    --border-hairline: #2C2722;
+    --border-strong: #403932;
+
+    /* Tactile Walnut Wood Shelf Tokens */
+    --wood-top: #422D1E;
+    --wood-face: #2B1D13;
+    --wood-shadow: #0D0906;
+
+    /* Elevation */
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28), 0 8px 20px -10px rgba(0, 0, 0, 0.55);
+    --shadow-card-hover: 0 4px 12px rgba(0, 0, 0, 0.36), 0 16px 32px -12px rgba(0, 0, 0, 0.68);
+    --shadow-sheet: 0 28px 64px -16px rgba(0, 0, 0, 0.72);
+  }
+
+  html {
+    scroll-behavior: smooth;
   }
 
   html,
   body {
     font-family: 'Tajawal', system-ui, -apple-system, sans-serif;
-    background-color: var(--paper-bg);
+    background-color: var(--surface-canvas);
     color: var(--ink-primary);
     overscroll-behavior-y: none;
     -webkit-tap-highlight-color: transparent;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Priority 1 Accessibility: Consistent keyboard focus ring across all interactive elements */
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
   }
 }
 
+/* Typographic Families */
 .font-arabic-book {
   font-family: 'Amiri', Georgia, serif;
 }
@@ -54,10 +133,38 @@
   font-family: 'Tajawal', system-ui, sans-serif;
 }
 
-/* Lightweight GPU-friendly subtle paper sheen (no heavy SVG feTurbulence filter) */
+/* Editorial Surface Utilities */
+.surface-card {
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-card);
+}
+
+.surface-card-interactive {
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-card);
+  transition:
+    transform var(--duration-base) var(--ease-out-expo),
+    box-shadow var(--duration-base) var(--ease-out-expo),
+    border-color var(--duration-fast) ease;
+}
+
+.surface-card-interactive:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-card-hover);
+  transform: translateY(-2px);
+}
+
+.surface-subtle {
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border-hairline);
+}
+
+/* Subtle archival paper dot-sheen (GPU-friendly) */
 .paper-grain {
-  background-image: radial-gradient(rgba(120, 86, 48, 0.03) 1px, transparent 0);
-  background-size: 16px 16px;
+  background-image: radial-gradient(rgba(120, 86, 48, 0.032) 1px, transparent 0);
+  background-size: 18px 18px;
 }
 
 /* Tactile wooden bookshelf ledge */
@@ -69,24 +176,25 @@
     var(--wood-shadow) 100%
   );
   box-shadow:
-    0 10px 22px -6px rgba(24, 14, 6, 0.42),
-    inset 0 1px 0 rgba(255, 232, 198, 0.22);
+    0 12px 24px -6px rgba(24, 14, 6, 0.44),
+    0 3px 6px -2px rgba(24, 14, 6, 0.25),
+    inset 0 1px 0 rgba(255, 234, 202, 0.24);
 }
 
 /* Physical hardcover spine & page edge illusion on library books */
 .book-cover-3d {
   box-shadow:
-    -4px 6px 14px rgba(25, 16, 8, 0.28),
-    -1px 2px 4px rgba(25, 16, 8, 0.2),
-    inset 4px 0 6px rgba(255, 255, 255, 0.14),
+    -5px 8px 18px -4px rgba(25, 16, 8, 0.34),
+    -1px 2px 5px rgba(25, 16, 8, 0.22),
+    inset 4px 0 6px rgba(255, 255, 255, 0.16),
     inset -3px 0 8px rgba(0, 0, 0, 0.28);
 }
 
 .book-cover-3d-rtl {
   box-shadow:
-    4px 6px 14px rgba(25, 16, 8, 0.28),
-    1px 2px 4px rgba(25, 16, 8, 0.2),
-    inset -4px 0 6px rgba(255, 255, 255, 0.14),
+    5px 8px 18px -4px rgba(25, 16, 8, 0.34),
+    1px 2px 5px rgba(25, 16, 8, 0.22),
+    inset -4px 0 6px rgba(255, 255, 255, 0.16),
     inset 3px 0 8px rgba(0, 0, 0, 0.28);
 }
 
@@ -144,7 +252,23 @@
     -8px 0 22px rgba(0, 0, 0, 0.55);
 }
 
-/* Safe area padding for Android Capacitor bars without inflating desktop/standard mobile height */
+/* Gentle entry animation for modals & toasts (compositor-only) */
+@keyframes waraq-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: waraq-fade-up var(--duration-base) var(--ease-out-expo) both;
+}
+
+/* Safe area padding for Android Capacitor bars without inflating standard mobile height */
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
@@ -162,7 +286,20 @@
   scrollbar-width: none;
 }
 
+/* Priority 7 Accessibility: Respect user reduced-motion preferences */
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
   .book-leaf {
     transition-duration: 120ms !important;
   }

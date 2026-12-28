@@ -85,7 +85,7 @@ export interface ReaderSettings {
 
 export interface OnlineBookResult {
   id: string;
-  source: 'gutendex' | 'archive' | 'openlibrary';
+  source: 'gutendex' | 'archive' | 'openlibrary' | 'wikisource';
   title: string;
   author: string;
   language: 'ar' | 'en' | 'other';
@@ -96,6 +96,7 @@ export interface OnlineBookResult {
   downloadFormat?: 'epub' | 'pdf' | 'txt' | 'html';
   archiveId?: string;
   year?: string;
+  isVerifiedDigital?: boolean;
 }
 
 export interface OnlineSearchResponse {

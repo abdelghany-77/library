@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import {
+  Check,
   Download,
   FolderPlus,
   Moon,
@@ -71,60 +72,65 @@ export function SettingsView({
 
   return (
     <div className="space-y-8 pb-6 max-w-3xl">
-      <div className="space-y-1">
-        <h1 className="font-arabic-book text-2xl sm:text-3xl font-bold text-[#241C16] dark:text-[#F4ECE0]">
+      <div className="space-y-1.5">
+        <h1 className="font-arabic-book text-2xl sm:text-3xl font-bold text-[var(--ink-primary)]">
           المظهر وإعدادات المكتبة
         </h1>
-        <p className="text-sm text-[#6C5D4E] dark:text-[#9E9282]">
+        <p className="text-sm text-[var(--ink-muted)] leading-relaxed">
           تحكّم في مظهر المكتبة والقراءة الليلية، ونظّم أرففك الشخصية، واحتفظ بنسخة احتياطية محلية من تقدمك.
         </p>
       </div>
 
       {statusMessage && (
-        <div className="rounded-xl bg-[#2B4B34]/12 dark:bg-[#3A6B49]/25 border border-[#2B4B34]/30 px-4 py-3 text-sm font-medium text-[#1E3B26] dark:text-[#AEE2BC]">
-          {statusMessage}
+        <div
+          role="status"
+          aria-live="polite"
+          className="animate-fade-up rounded-2xl bg-[var(--status-verified-soft)] border border-[var(--status-verified)]/30 px-4 py-3 text-sm font-medium text-[var(--status-verified)] flex items-center gap-2"
+        >
+          <Check className="h-4 w-4 shrink-0" />
+          <span>{statusMessage}</span>
         </div>
       )}
 
       {/* Install on Phone (PWA Add to Home Screen with Waraq Icon) */}
       <PWAInstallButton variant="card" />
 
-      {/* Theme & Night Mode Preferences */}
-      <section className="rounded-2xl bg-[#FAF6EE] dark:bg-[#1B1815] border border-[#DDD1BC] dark:border-[#2E2924] p-5 space-y-5">
+      {/* Theme & Reading Paper Preferences */}
+      <section className="surface-card rounded-3xl p-5 sm:p-6 space-y-6">
         <div className="flex items-center justify-between gap-4">
-          <div className="space-y-0.5">
-            <h2 className="text-base font-bold text-[#241C16] dark:text-[#F4ECE0]">
-              الوضع الليلي للمكتبة
-            </h2>
-            <p className="text-xs text-[#6C5D4E] dark:text-[#9E9282]">
+          <div className="space-y-1">
+            <h2 className="text-base font-bold text-[var(--ink-primary)]">الوضع الليلي للمكتبة</h2>
+            <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
               يبدّل واجهة المكتبة بين الورق الكريمي الدافئ والوضع الليلي الفحمي المريح للعين.
             </p>
           </div>
 
           <button
             type="button"
+            role="switch"
+            aria-checked={appNightMode}
             onClick={() => onToggleAppNightMode(!appNightMode)}
-            className="min-h-[44px] px-4 rounded-xl bg-[#EDE4D3] dark:bg-[#28231E] text-sm font-bold flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+            className="min-h-[44px] px-4 rounded-xl bg-[var(--surface-subtle)] hover:bg-[var(--surface-hover)] border border-[var(--border-hairline)] text-xs font-bold text-[var(--ink-primary)] inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {appNightMode ? (
               <>
-                <Moon className="h-4 w-4 text-[#C98A4B]" />
+                <Moon className="h-4 w-4 text-[var(--accent-primary)]" />
                 <span>ليلي مفعّل</span>
               </>
             ) : (
               <>
-                <Sun className="h-4 w-4 text-[#9A5B25]" />
+                <Sun className="h-4 w-4 text-[var(--accent-primary)]" />
                 <span>نهاري كريمي</span>
               </>
             )}
           </button>
         </div>
 
-        <div className="pt-4 border-t border-[#DDD1BC] dark:border-[#2E2924] space-y-3">
-          <p className="text-xs font-bold text-[#6C5D4E] dark:text-[#9E9282]">
+        <div className="pt-5 border-t border-[var(--border-hairline)] space-y-3">
+          <p className="text-xs font-bold text-[var(--ink-secondary)]">
             ورق القراءة الافتراضي داخل الكتاب
           </p>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {(
               [
                 {id: 'cream', label: 'ورق كريمي', bg: '#F8F2E4', fg: '#241C16'},
@@ -132,63 +138,70 @@ export function SettingsView({
                 {id: 'night', label: 'ليلي دافئ', bg: '#191613', fg: '#DDD3C4'},
                 {id: 'oled', label: 'ليلي OLED', bg: '#090908', fg: '#C9BFAF'},
               ] as Array<{id: ReaderTheme; label: string; bg: string; fg: string}>
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onUpdateReaderSettings({theme: opt.id})}
-                style={{backgroundColor: opt.bg, color: opt.fg}}
-                className={`min-h-[48px] rounded-xl text-xs font-bold border-2 transition-all ${
-                  readerSettings.theme === opt.id
-                    ? 'border-[#9A5B25] dark:border-[#C98A4B] scale-[1.01]'
-                    : 'border-black/15'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+            ).map((opt) => {
+              const selected = readerSettings.theme === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => onUpdateReaderSettings({theme: opt.id})}
+                  style={{backgroundColor: opt.bg, color: opt.fg}}
+                  className={`min-h-[52px] px-3 rounded-xl text-xs font-bold border-2 inline-flex items-center justify-center gap-1.5 transition-transform cursor-pointer ${
+                    selected
+                      ? 'border-[var(--accent-primary)] scale-[1.01] shadow-xs'
+                      : 'border-black/15 hover:border-black/30'
+                  }`}
+                >
+                  {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </section>
 
       {/* Custom Shelves Management */}
-      <section className="rounded-2xl bg-[#FAF6EE] dark:bg-[#1B1815] border border-[#DDD1BC] dark:border-[#2E2924] p-5 space-y-4">
-        <div className="space-y-0.5">
-          <h2 className="text-base font-bold text-[#241C16] dark:text-[#F4ECE0]">
-            إدارة الأرفف الشخصية
-          </h2>
-          <p className="text-xs text-[#6C5D4E] dark:text-[#9E9282]">
+      <section className="surface-card rounded-3xl p-5 sm:p-6 space-y-4">
+        <div className="space-y-1">
+          <h2 className="text-base font-bold text-[var(--ink-primary)]">إدارة الأرفف الشخصية</h2>
+          <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
             نظّم كتبك في أرفف مخصصة مثل: أدب وروايات، فكر وفلسفة، تاريخ، أو تطوير الذات — وتظهر تلقائياً في المكتبة ثلاثية الأبعاد.
           </p>
         </div>
 
-        <form onSubmit={handleAddShelf} className="flex gap-2">
+        <form onSubmit={handleAddShelf} className="flex gap-2.5">
+          <label htmlFor="new-shelf-input" className="sr-only">
+            اسم الرف الجديد
+          </label>
           <input
+            id="new-shelf-input"
             type="text"
             value={newShelf}
             onChange={(e) => setNewShelf(e.target.value)}
             placeholder="أضف رفاً جديداً..."
-            className="flex-1 min-h-[44px] rounded-xl border border-[#CFC0A8] dark:border-[#3A332C] bg-[#F6F0E4] dark:bg-[#141210] px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#9A5B25]/40"
+            className="flex-1 min-h-[44px] rounded-xl border border-[var(--border-strong)] bg-[var(--surface-canvas)] px-3.5 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]"
           />
           <button
             type="submit"
-            className="min-h-[44px] px-4 rounded-xl bg-[#9A5B25] text-[#FAF4EA] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+            className="min-h-[44px] px-4 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-on)] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer"
           >
             <FolderPlus className="h-4 w-4" />
             <span>إضافة</span>
           </button>
         </form>
 
-        <div className="divide-y divide-[#E5DAC6] dark:divide-[#2A2520]">
+        <div className="divide-y divide-[var(--border-hairline)]">
           {shelves.map((shelf) => (
             <div key={shelf} className="flex items-center justify-between py-2.5">
-              <span className="text-sm font-medium">{shelf}</span>
+              <span className="text-sm font-medium text-[var(--ink-primary)]">{shelf}</span>
               {shelves.length > 1 && (
                 <button
                   type="button"
                   onClick={() => onRemoveShelf(shelf)}
                   aria-label={`حذف رف ${shelf}`}
-                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-[#7D6D5B] hover:text-[#8F2D2D] hover:bg-[#8F2D2D]/10 transition-colors"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[var(--ink-muted)] hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-soft)] transition-colors cursor-pointer"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -199,12 +212,10 @@ export function SettingsView({
       </section>
 
       {/* Offline Backup & Restore */}
-      <section className="rounded-2xl bg-[#FAF6EE] dark:bg-[#1B1815] border border-[#DDD1BC] dark:border-[#2E2924] p-5 space-y-4">
-        <div className="space-y-0.5">
-          <h2 className="text-base font-bold text-[#241C16] dark:text-[#F4ECE0]">
-            النسخ الاحتياطي المحلي
-          </h2>
-          <p className="text-xs text-[#6C5D4E] dark:text-[#9E9282]">
+      <section className="surface-card rounded-3xl p-5 sm:p-6 space-y-4">
+        <div className="space-y-1">
+          <h2 className="text-base font-bold text-[var(--ink-primary)]">النسخ الاحتياطي المحلي</h2>
+          <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
             جميع بياناتك محفوظة محلياً داخل جهازك. يمكنك تصدير سجل تقدمك وعلاماتك كملف JSON واستعادته متى شئت.
           </p>
         </div>
@@ -213,13 +224,13 @@ export function SettingsView({
           <button
             type="button"
             onClick={() => void handleExport()}
-            className="min-h-[44px] px-4 rounded-xl bg-[#241C16] dark:bg-[#DFD6C7] text-[#F6F0E4] dark:text-[#141210] text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap"
+            className="min-h-[44px] px-5 rounded-xl bg-[var(--ink-primary)] hover:opacity-92 text-[var(--surface-canvas)] text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap transition-opacity cursor-pointer"
           >
             <Download className="h-4 w-4" />
             <span>تصدير التقدم والعلامات (JSON)</span>
           </button>
 
-          <label className="min-h-[44px] px-4 rounded-xl border border-[#CFC0A8] dark:border-[#3A332C] text-xs font-bold inline-flex items-center gap-2 cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors whitespace-nowrap">
+          <label className="min-h-[44px] px-5 rounded-xl border border-[var(--border-strong)] text-xs font-bold text-[var(--ink-primary)] inline-flex items-center gap-2 cursor-pointer hover:bg-[var(--surface-subtle)] transition-colors whitespace-nowrap">
             <Upload className="h-4 w-4" />
             <span>استعادة نسخة احتياطية</span>
             <input

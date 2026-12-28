@@ -72,7 +72,7 @@ export default function App() {
     }
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', appNightMode ? '#141210' : '#F6F0E4');
+      metaTheme.setAttribute('content', appNightMode ? '#13110E' : '#F7F2E8');
     }
     saveAppNightMode(appNightMode);
   }, [appNightMode]);
@@ -250,42 +250,60 @@ export default function App() {
   ];
 
   return (
-    <div className="paper-grain min-h-screen bg-[#F6F0E4] dark:bg-[#141210] text-[#241C16] dark:text-[#DFD6C7] transition-colors duration-200">
-      {/* Top Bar (Strict 3-Zone Contract on Desktop, Compact 48px App Bar on Mobile) */}
-      <header className="sticky top-0 z-30 border-b border-[#DDD1BC] dark:border-[#2A2520] bg-[#F6F0E4] dark:bg-[#141210] pt-safe">
-        <div className="mx-auto flex h-12 md:h-14 max-w-6xl items-center justify-between gap-8 px-4 sm:px-6">
+    <div className="paper-grain min-h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)] transition-colors duration-200">
+      {/* Skip-to-Content Keyboard Accessibility Link */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:right-3 focus:z-50 focus:rounded-xl focus:bg-[var(--accent-primary)] focus:px-4 focus:py-2 focus:text-xs focus:font-bold focus:text-[var(--accent-on)]"
+      >
+        تخطّي إلى المحتوى الرئيسي
+      </a>
+
+      {/* Top Bar — Strict 3-Zone Contract on Desktop, Compact Frosted App Bar on Mobile */}
+      <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--surface-glass)] backdrop-blur-md pt-safe">
+        <div className="mx-auto flex h-13 md:h-15 max-w-6xl items-center justify-between gap-6 px-4 sm:px-6">
           {/* Zone 1: Brand Emblem + Wordmark */}
           <button
             type="button"
             onClick={() => setActiveTab('library')}
-            className="min-h-[44px] flex items-center gap-2.5 whitespace-nowrap shrink-0 group"
+            className="min-h-[44px] flex items-center gap-2.5 whitespace-nowrap shrink-0 group rounded-xl px-1 -mr-1"
           >
             <img
               src={waraqLogo}
               alt="شعار وَرَق"
-              className="h-8 w-8 rounded-lg object-cover border border-[#C98A4B]/45 shadow-sm transition-transform duration-200 group-hover:scale-105"
+              className="h-8 w-8 rounded-lg object-cover ring-1 ring-[var(--accent-primary)]/35 shadow-xs transition-transform duration-200 group-hover:scale-105"
             />
-            <span className="font-arabic-book text-xl md:text-2xl font-bold tracking-tight text-[#241C16] dark:text-[#F4ECE0]">
+            <span className="font-arabic-book text-xl md:text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
               وَرَق
             </span>
           </button>
 
           {/* Zone 2: Clean Desktop Navigation Links */}
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-[#6C5D4E] dark:text-[#9E9282]">
+          <nav
+            aria-label="التنقل الرئيسي"
+            className="hidden md:flex items-center gap-8 text-sm font-medium text-[var(--ink-muted)]"
+          >
             {navItems.map((item) => {
               const active = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
+                  aria-current={active ? 'page' : undefined}
                   onClick={() => setActiveTab(item.id)}
-                  className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+                  className={`relative min-h-[44px] px-1 inline-flex items-center transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'border-[#9A5B25] dark:border-[#C98A4B] text-[#241C16] dark:text-[#F4ECE0] font-bold'
-                      : 'border-transparent hover:text-[#241C16] dark:hover:text-[#EFE7DA]'
+                      ? 'text-[var(--ink-primary)] font-bold'
+                      : 'hover:text-[var(--ink-primary)]'
                   }`}
                 >
-                  {item.label}
+                  <span>{item.label}</span>
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-x-0 bottom-0 h-[2px] rounded-full transition-opacity duration-200 ${
+                      active ? 'bg-[var(--accent-primary)] opacity-100' : 'opacity-0'
+                    }`}
+                  />
                 </button>
               );
             })}
@@ -298,16 +316,17 @@ export default function App() {
               type="button"
               onClick={() => setAppNightMode((v) => !v)}
               aria-label={appNightMode ? 'التبديل للوضع النهاري' : 'التبديل للوضع الليلي'}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[#EDE4D3] hover:bg-[#E2D5BE] dark:bg-[#221E1A] dark:hover:bg-[#2D2722] text-xs font-bold text-[#241C16] dark:text-[#DFD6C7] inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+              aria-pressed={appNightMode}
+              className="min-h-[40px] min-w-[40px] px-3.5 rounded-xl bg-[var(--surface-subtle)] hover:bg-[var(--surface-hover)] border border-[var(--border-hairline)] text-xs font-bold text-[var(--ink-primary)] inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               {appNightMode ? (
                 <>
-                  <Sun className="h-4 w-4 text-[#C98A4B]" />
+                  <Sun className="h-4 w-4 text-[var(--accent-primary)]" />
                   <span>نهاري</span>
                 </>
               ) : (
                 <>
-                  <Moon className="h-4 w-4 text-[#9A5B25]" />
+                  <Moon className="h-4 w-4 text-[var(--accent-primary)]" />
                   <span>ليلي</span>
                 </>
               )}
@@ -316,18 +335,30 @@ export default function App() {
         </div>
       </header>
 
-      {/* Global Toast */}
+      {/* Accessible Global Toast */}
       {globalNotice && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-40 rounded-xl bg-[#241C16] dark:bg-[#EFE7DA] text-[#F6F0E4] dark:text-[#141210] px-4 py-2.5 text-xs font-semibold shadow-lg whitespace-nowrap">
+        <div
+          role="status"
+          aria-live="polite"
+          className="animate-fade-up fixed top-16 left-1/2 -translate-x-1/2 z-40 rounded-xl bg-[var(--ink-primary)] text-[var(--surface-canvas)] px-4 py-2.5 text-xs font-semibold shadow-lg whitespace-nowrap"
+        >
           {globalNotice}
         </div>
       )}
 
-      {/* Main Content Container (Expanded cleanly on Desktop, Thumb-comfortable on Mobile) */}
-      <main className="mx-auto max-w-6xl px-4 sm:px-6 pt-6 pb-24 md:pb-12">
+      {/* Main Content Container */}
+      <main id="main-content" className="mx-auto max-w-6xl px-4 sm:px-6 pt-6 sm:pt-8 pb-24 md:pb-14">
         {loadingLibrary ? (
-          <div className="py-24 text-center text-sm text-[#7D6D5B] dark:text-[#9E9282]">
-            جارٍ فتح مكتبتك الشخصية...
+          <div className="space-y-6 animate-pulse" aria-busy="true" aria-label="جارٍ تحميل المكتبة">
+            <div className="h-48 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--border-hairline)]" />
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              {Array.from({length: 4}).map((_, i) => (
+                <div
+                  key={i}
+                  className="aspect-[3/4] rounded-xl bg-[var(--surface-subtle)] border border-[var(--border-hairline)]"
+                />
+              ))}
+            </div>
           </div>
         ) : (
           <>
@@ -394,12 +425,12 @@ export default function App() {
         )}
       </main>
 
-      {/* Mobile Fixed Bottom Tab Bar (Thumb-zone ergonomic, 56px height, >=44px hitboxes) */}
+      {/* Mobile Fixed Bottom Tab Bar (Thumb-zone ergonomic, 58px height, >=44px hitboxes, frosted surface) */}
       <nav
-        aria-label="التنقل الرئيسي"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[#DDD1BC] dark:border-[#2A2520] bg-[#F6F0E4] dark:bg-[#141210] pb-safe"
+        aria-label="التنقل السفلي"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-hairline)] bg-[var(--surface-glass)] backdrop-blur-md pb-safe"
       >
-        <div className="grid grid-cols-4 h-14 items-center">
+        <div className="grid grid-cols-4 h-[58px] items-stretch">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -407,15 +438,22 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
+                aria-current={active ? 'page' : undefined}
                 onClick={() => setActiveTab(item.id)}
-                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                className={`relative min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors active:scale-95 ${
                   active
-                    ? 'text-[#9A5B25] dark:text-[#D59656] font-bold'
-                    : 'text-[#7D6D5B] dark:text-[#8F8273]'
+                    ? 'text-[var(--accent-primary)] font-bold'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                 }`}
               >
-                <Icon className="h-[19px] w-[19px]" strokeWidth={active ? 2.4 : 1.8} />
-                <span className="text-[10px] leading-none">{item.label}</span>
+                <span
+                  aria-hidden="true"
+                  className={`absolute top-0 h-[2px] w-8 rounded-full transition-opacity duration-200 ${
+                    active ? 'bg-[var(--accent-primary)] opacity-100' : 'opacity-0'
+                  }`}
+                />
+                <Icon className="h-[20px] w-[20px]" strokeWidth={active ? 2.3 : 1.75} />
+                <span className="text-[11px] leading-none">{item.label}</span>
               </button>
             );
           })}
@@ -438,7 +476,7 @@ export default function App() {
       {activeReader && (
         <Suspense
           fallback={
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#F6F0E4] dark:bg-[#141210] text-sm font-medium text-[#6C5D4E] dark:text-[#A99C8B]">
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--surface-canvas)] text-sm font-medium text-[var(--ink-muted)]">
               جارٍ فتح صفحات الكتاب...
             </div>
           }

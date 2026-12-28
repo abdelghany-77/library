@@ -10,6 +10,7 @@ import {
   Plus,
   Search,
   Upload,
+  X,
 } from 'lucide-react';
 import type {Book, BookStatus} from '../types/book';
 import {estimateRemainingMinutes} from '../services/pagination';
@@ -52,7 +53,6 @@ export function LibraryView({
   const [addingShelf, setAddingShelf] = useState(false);
   const [newShelfName, setNewShelfName] = useState('');
 
-  // Currently reading books ordered by most recently opened
   const activeReadingBooks = useMemo(() => {
     return books
       .filter((b) => b.status === 'reading' || (b.lastReadAt && b.progressPercent > 0 && b.progressPercent < 100))
@@ -98,7 +98,6 @@ export function LibraryView({
     });
   }, [books, statusFilter, selectedShelf, searchTerm, sortMode]);
 
-  // Group books into wooden shelf rows
   const shelfRows = useMemo(() => {
     const perRow = 4;
     const rows: Book[][] = [];
@@ -119,17 +118,24 @@ export function LibraryView({
   };
 
   return (
-    <div className="space-y-8 pb-6">
-      {/* FOCAL ANCHOR: Continue Reading Hero Card + Secondary Active Books */}
+    <div className="space-y-9 pb-6">
+      {/* FOCAL ANCHOR: Editorial Continue Reading Centerpiece */}
       {resumeBook && (
-        <section aria-label="متابعة القراءة" className="space-y-3">
-          <div className="rounded-2xl bg-[#EDE4D3] dark:bg-[#1E1B18] border border-[#DDD1BC] dark:border-[#2E2924] p-5 sm:p-6">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-7">
-              {/* Clickable Physical Cover */}
+        <section aria-label="متابعة القراءة" className="space-y-4">
+          <div className="surface-card relative overflow-hidden rounded-3xl p-6 sm:p-8">
+            {/* Subtle warm reading-lamp glow anchored behind the focal cover */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-24 -right-20 h-64 w-64 rounded-full bg-[var(--accent-primary)]/10 blur-3xl"
+            />
+
+            <div className="relative flex flex-col sm:flex-row sm:items-center gap-6 sm:gap-9">
+              {/* Clickable Physical Hardcover */}
               <button
                 type="button"
                 onClick={() => onOpenBook(resumeBook)}
-                className="group mx-auto sm:mx-0 w-32 sm:w-36 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A5B25] rounded-sm"
+                aria-label={`فتح كتاب ${resumeBook.title}`}
+                className="group mx-auto sm:mx-0 w-36 sm:w-40 shrink-0 rounded-sm transition-transform duration-300 hover:-translate-y-1.5 active:scale-[0.98] cursor-pointer"
               >
                 <BookCoverArt
                   title={resumeBook.title}
@@ -142,36 +148,42 @@ export function LibraryView({
                 />
               </button>
 
-              {/* Resume Metadata & Exact Page Progress */}
-              <div className="flex-1 min-w-0 space-y-4 text-center sm:text-right">
-                <div className="space-y-1">
-                  <p className="text-xs font-medium text-[#9A5B25] dark:text-[#D59656]">
-                    {resumeBook.currentPage > 0 ? 'متابعة من آخر صفحة وصلت إليها' : 'جاهز لبدء القراءة'}
+              {/* Editorial Book Hierarchy & Progress */}
+              <div className="flex-1 min-w-0 space-y-5 text-center sm:text-right">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-semibold tracking-wide text-[var(--accent-primary)] inline-flex items-center gap-1.5">
+                    <BookOpen className="h-3.5 w-3.5" />
+                    <span>
+                      {resumeBook.currentPage > 0 ? 'متابعة من آخر صفحة وصلت إليها' : 'مُختار لبدء القراءة'}
+                    </span>
                   </p>
                   <h2
                     dir={resumeBook.direction}
                     className={`${
                       resumeBook.language === 'ar'
-                        ? 'font-arabic-book text-2xl sm:text-3xl'
-                        : 'font-english-book text-xl sm:text-2xl'
-                    } font-bold text-[#241C16] dark:text-[#F4ECE0] leading-tight text-balance`}
+                        ? 'font-arabic-book text-3xl sm:text-4xl'
+                        : 'font-english-book text-2xl sm:text-3xl'
+                    } font-bold text-[var(--ink-primary)] leading-tight text-balance`}
                   >
                     {resumeBook.title}
                   </h2>
-                  <p className="text-sm text-[#6C5D4E] dark:text-[#A99C8B]">
-                    {resumeBook.author}
-                    {resumeBook.currentChapterTitle ? ` · ${resumeBook.currentChapterTitle}` : ''}
+                  <p className="text-sm text-[var(--ink-secondary)]">
+                    <span>{resumeBook.author}</span>
+                    {resumeBook.currentChapterTitle && (
+                      <span className="text-[var(--ink-muted)]"> · {resumeBook.currentChapterTitle}</span>
+                    )}
+                    <span className="text-[var(--ink-muted)]"> · {resumeBook.shelf}</span>
                   </p>
                 </div>
 
-                {/* Progress Bar + Exact Page Numbers */}
+                {/* Precision Reading Progress Bar */}
                 <div className="space-y-2 max-w-xl mx-auto sm:mx-0">
-                  <div className="flex items-center justify-between text-xs text-[#6C5D4E] dark:text-[#A99C8B] tabular-nums">
+                  <div className="flex items-center justify-between text-xs text-[var(--ink-muted)] tabular-nums">
                     <span>
                       الصفحة {Math.min(resumeBook.totalPages, resumeBook.currentPage + 1)} من{' '}
                       {resumeBook.totalPages}
                     </span>
-                    <span>
+                    <span className="font-semibold text-[var(--ink-secondary)]">
                       {resumeBook.progressPercent}% ·{' '}
                       {resumeBook.progressPercent >= 100
                         ? 'مكتمل'
@@ -181,20 +193,20 @@ export function LibraryView({
                           )} دقيقة`}
                     </span>
                   </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#D9CCB6] dark:bg-[#312B25]">
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
                     <div
-                      className="h-full rounded-full bg-[#9A5B25] dark:bg-[#C98A4B] transition-all duration-300"
+                      className="h-full rounded-full bg-[var(--accent-primary)] transition-all duration-300"
                       style={{width: `${Math.max(3, resumeBook.progressPercent)}%`}}
                     />
                   </div>
                 </div>
 
-                {/* Actions */}
+                {/* Primary & Quiet Secondary Actions */}
                 <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 pt-1">
                   <button
                     type="button"
                     onClick={() => onOpenBook(resumeBook)}
-                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#9A5B25] hover:bg-[#824B1D] dark:bg-[#C98A4B] dark:hover:bg-[#B87A3E] text-[#FAF4EA] dark:text-[#141210] text-sm font-bold flex items-center gap-2 transition-colors whitespace-nowrap"
+                    className="min-h-[46px] px-6 py-2.5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-on)] text-sm font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap shadow-xs cursor-pointer active:scale-[0.99]"
                   >
                     <BookOpen className="h-4 w-4" />
                     <span>
@@ -206,7 +218,7 @@ export function LibraryView({
                   <button
                     type="button"
                     onClick={() => onSelectBookDetails(resumeBook)}
-                    className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#CFC0A8] dark:border-[#3A332C] text-sm font-medium text-[#4A3E33] dark:text-[#CFC4B4] hover:bg-black/5 dark:hover:bg-white/5 transition-colors whitespace-nowrap"
+                    className="min-h-[46px] px-4 py-2.5 rounded-xl border border-[var(--border-strong)] text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] transition-colors whitespace-nowrap cursor-pointer"
                   >
                     التفاصيل والعلامات
                   </button>
@@ -215,9 +227,9 @@ export function LibraryView({
             </div>
           </div>
 
-          {/* Multi-Book Quick Resume Strip when reading more than one book */}
+          {/* Quick-Resume Strip for Additional Active Books */}
           {secondaryActiveBooks.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
               {secondaryActiveBooks.map((b) => {
                 const pageNum = Math.min(b.totalPages, b.currentPage + 1);
                 return (
@@ -225,9 +237,9 @@ export function LibraryView({
                     key={b.id}
                     type="button"
                     onClick={() => onOpenBook(b)}
-                    className="flex items-center gap-3 rounded-xl bg-[#FAF6EE] dark:bg-[#1B1815] border border-[#DDD1BC] dark:border-[#2E2924] hover:border-[#9A5B25]/50 p-3 text-right transition-colors"
+                    className="surface-card-interactive group flex items-center gap-3.5 rounded-2xl p-3.5 text-right cursor-pointer"
                   >
-                    <div className="w-10 shrink-0">
+                    <div className="w-11 shrink-0">
                       <BookCoverArt
                         title={b.title}
                         author={b.author}
@@ -238,19 +250,19 @@ export function LibraryView({
                         progressPercent={b.progressPercent}
                       />
                     </div>
-                    <div className="min-w-0 flex-1 space-y-1">
+                    <div className="min-w-0 flex-1 space-y-1.5">
                       <p
                         dir={b.direction}
-                        className="text-xs font-bold text-[#241C16] dark:text-[#EFE7DA] truncate"
+                        className="text-sm font-bold text-[var(--ink-primary)] group-hover:text-[var(--accent-primary)] truncate transition-colors"
                       >
                         {b.title}
                       </p>
-                      <p className="text-[11px] text-[#7D6D5B] dark:text-[#9E9282] tabular-nums">
+                      <p className="text-xs text-[var(--ink-muted)] tabular-nums">
                         صفحة {pageNum} من {b.totalPages} · {b.progressPercent}%
                       </p>
-                      <div className="h-1 w-full overflow-hidden rounded-full bg-[#DFD2BC] dark:bg-[#302A24]">
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
                         <div
-                          className="h-full rounded-full bg-[#9A5B25] dark:bg-[#C98A4B]"
+                          className="h-full rounded-full bg-[var(--accent-primary)]"
                           style={{width: `${Math.max(4, b.progressPercent)}%`}}
                         />
                       </div>
@@ -263,38 +275,52 @@ export function LibraryView({
         </section>
       )}
 
-      {/* LIBRARY ORGANIZATION TOOLBAR */}
-      <section className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h1 className="font-arabic-book text-2xl font-bold text-[#241C16] dark:text-[#F4ECE0]">
+      {/* LIBRARY ORGANIZATION HEADER & CONTROLS */}
+      <section className="space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-[var(--border-hairline)] pb-4">
+          <div className="space-y-1">
+            <h1 className="font-arabic-book text-2xl sm:text-3xl font-bold text-[var(--ink-primary)]">
               مكتبتي الشخصية
             </h1>
-            <p className="text-xs text-[#7D6D5B] dark:text-[#9E9282] tabular-nums mt-0.5">
+            <p className="text-xs text-[var(--ink-muted)] tabular-nums">
               {counts.all} كتاب محفوظ محلياً · {counts.reading} قيد القراءة · {counts.finished} مكتمل
             </p>
           </div>
 
-          {/* Search + Sort + View Toggle + Quick Import */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-[170px] sm:w-52">
-              <Search className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#8B7B69]" />
+          {/* Search + Sort + View Mode + Quick Import */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 min-w-[180px] sm:w-56">
+              <label htmlFor="library-search" className="sr-only">
+                ابحث في مكتبتك
+              </label>
+              <Search className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--ink-muted)]" />
               <input
+                id="library-search"
                 type="search"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="ابحث في مكتبتك..."
-                className="w-full min-h-[44px] rounded-xl border border-[#DDD1BC] dark:border-[#2E2924] bg-[#FAF6EE] dark:bg-[#1B1815] pr-9 pl-3 text-sm text-[#241C16] dark:text-[#DFD6C7] placeholder:text-[#9A8B7A] focus:outline-none focus:ring-2 focus:ring-[#9A5B25]/35"
+                className="w-full min-h-[44px] rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] pr-9 pl-8 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] transition-colors hover:border-[var(--border-strong)]"
               />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  aria-label="مسح البحث"
+                  className="absolute left-1.5 top-1/2 -translate-y-1/2 h-7 w-7 rounded-lg flex items-center justify-center text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
 
             <div className="relative flex items-center">
-              <ArrowUpDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-[#7D6D5B]" />
+              <ArrowUpDown className="pointer-events-none absolute right-3 h-3.5 w-3.5 text-[var(--ink-muted)]" />
               <select
                 aria-label="ترتيب الكتب"
                 value={sortMode}
                 onChange={(e) => setSortMode(e.target.value as SortMode)}
-                className="min-h-[44px] rounded-xl border border-[#DDD1BC] dark:border-[#2E2924] bg-[#FAF6EE] dark:bg-[#1B1815] pr-8 pl-3 text-xs font-medium text-[#3D3127] dark:text-[#DFD6C7] focus:outline-none"
+                className="min-h-[44px] rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] hover:border-[var(--border-strong)] pr-8 pl-3 text-xs font-medium text-[var(--ink-primary)] transition-colors cursor-pointer"
               >
                 <option value="recent">الأحدث قراءة</option>
                 <option value="progress">الأعلى تقدماً</option>
@@ -303,16 +329,21 @@ export function LibraryView({
               </select>
             </div>
 
-            <div className="flex items-center rounded-xl bg-[#EDE4D3] dark:bg-[#1E1B18] p-1 border border-[#DDD1BC] dark:border-[#2E2924]">
+            <div
+              role="group"
+              aria-label="طريقة عرض المكتبة"
+              className="flex items-center rounded-xl bg-[var(--surface-subtle)] p-1 border border-[var(--border-hairline)]"
+            >
               <button
                 type="button"
+                aria-pressed={viewMode === '3d'}
                 onClick={() => setViewMode('3d')}
                 aria-label="عرض المكتبة ثلاثية الأبعاد"
                 title="مكتبة 3D"
-                className={`min-h-[36px] px-2.5 flex items-center justify-center gap-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                className={`min-h-[36px] px-2.5 flex items-center justify-center gap-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
                   viewMode === '3d'
-                    ? 'bg-[#F6F0E4] dark:bg-[#312B25] text-[#9A5B25] dark:text-[#D59656] shadow-xs'
-                    : 'text-[#7D6D5B] dark:text-[#9E9282]'
+                    ? 'bg-[var(--surface-elevated)] text-[var(--accent-primary)] shadow-xs'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                 }`}
               >
                 <Box className="h-3.5 w-3.5" />
@@ -320,26 +351,28 @@ export function LibraryView({
               </button>
               <button
                 type="button"
+                aria-pressed={viewMode === 'shelf'}
                 onClick={() => setViewMode('shelf')}
                 aria-label="عرض الأرفف الخشبية"
                 title="الأرفف"
-                className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg transition-colors ${
+                className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
                   viewMode === 'shelf'
-                    ? 'bg-[#F6F0E4] dark:bg-[#312B25] text-[#9A5B25] dark:text-[#D59656] shadow-xs'
-                    : 'text-[#7D6D5B] dark:text-[#9E9282]'
+                    ? 'bg-[var(--surface-elevated)] text-[var(--accent-primary)] shadow-xs'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                 }`}
               >
                 <LayoutGrid className="h-4 w-4" />
               </button>
               <button
                 type="button"
+                aria-pressed={viewMode === 'list'}
                 onClick={() => setViewMode('list')}
                 aria-label="عرض القائمة"
                 title="القائمة"
-                className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg transition-colors ${
+                className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
                   viewMode === 'list'
-                    ? 'bg-[#F6F0E4] dark:bg-[#312B25] text-[#9A5B25] dark:text-[#D59656] shadow-xs'
-                    : 'text-[#7D6D5B] dark:text-[#9E9282]'
+                    ? 'bg-[var(--surface-elevated)] text-[var(--accent-primary)] shadow-xs'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                 }`}
               >
                 <List className="h-4 w-4" />
@@ -348,10 +381,10 @@ export function LibraryView({
 
             <label
               title="استيراد EPUB أو PDF من جهازك"
-              className="min-h-[44px] min-w-[44px] px-3 rounded-xl border border-[#DDD1BC] dark:border-[#2E2924] bg-[#EDE4D3] dark:bg-[#1E1B18] hover:bg-[#E4D7C1] dark:hover:bg-[#292420] text-[#3D3127] dark:text-[#DFD6C7] flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              className="min-h-[44px] min-w-[44px] px-3.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-subtle)] text-[var(--ink-primary)] flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0"
             >
-              <Upload className="h-4 w-4" />
-              <span className="hidden md:inline text-xs font-medium whitespace-nowrap">استيراد</span>
+              <Upload className="h-4 w-4 text-[var(--accent-primary)]" />
+              <span className="hidden md:inline text-xs font-semibold whitespace-nowrap">استيراد</span>
               <input
                 type="file"
                 accept=".epub,.pdf,.txt,.md"
@@ -366,117 +399,120 @@ export function LibraryView({
           </div>
         </div>
 
-        {/* Status Segmented Filter */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-          {(
-            [
-              {id: 'all', label: `الكل (${counts.all})`},
-              {id: 'reading', label: `أقرأه حالياً (${counts.reading})`},
-              {id: 'want', label: `قائمة القراءة (${counts.want})`},
-              {id: 'finished', label: `مكتمل (${counts.finished})`},
-            ] as Array<{id: StatusFilter; label: string}>
-          ).map((tab) => {
-            const active = statusFilter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setStatusFilter(tab.id)}
-                className={`min-h-[40px] px-4 rounded-xl text-xs font-medium transition-colors whitespace-nowrap shrink-0 tabular-nums ${
-                  active
-                    ? 'bg-[#241C16] dark:bg-[#DFD6C7] text-[#F6F0E4] dark:text-[#141210]'
-                    : 'bg-[#EDE4D3] dark:bg-[#1E1B18] text-[#5E5042] dark:text-[#A99C8B] hover:bg-[#E3D6C0] dark:hover:bg-[#292420]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+        {/* Status Filter Tabs + Custom Shelves Hairline Rail */}
+        <div className="space-y-3">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            {(
+              [
+                {id: 'all', label: `الكل (${counts.all})`},
+                {id: 'reading', label: `أقرأه حالياً (${counts.reading})`},
+                {id: 'want', label: `قائمة القراءة (${counts.want})`},
+                {id: 'finished', label: `مكتمل (${counts.finished})`},
+              ] as Array<{id: StatusFilter; label: string}>
+            ).map((tab) => {
+              const active = statusFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`min-h-[40px] px-4 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
+                    active
+                      ? 'bg-[var(--ink-primary)] text-[var(--surface-canvas)]'
+                      : 'bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
 
-        {/* Custom Shelves Rail with Exact Counts */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-0.5">
-          <button
-            type="button"
-            onClick={() => setSelectedShelf('all')}
-            className={`min-h-[36px] px-3 py-1 text-xs transition-colors whitespace-nowrap shrink-0 border-b-2 tabular-nums ${
-              selectedShelf === 'all'
-                ? 'border-[#9A5B25] dark:border-[#C98A4B] font-bold text-[#241C16] dark:text-[#F4ECE0]'
-                : 'border-transparent text-[#7D6D5B] dark:text-[#9E9282] hover:text-[#241C16] dark:hover:text-[#DFD6C7]'
-            }`}
-          >
-            جميع الأرفف ({counts.all})
-          </button>
-          {shelves.map((shelf) => {
-            const active = selectedShelf === shelf;
-            const shelfCount = shelfCounts.get(shelf) || 0;
-            return (
-              <button
-                key={shelf}
-                type="button"
-                onClick={() => setSelectedShelf(shelf)}
-                className={`min-h-[36px] px-3 py-1 text-xs transition-colors whitespace-nowrap shrink-0 border-b-2 tabular-nums ${
-                  active
-                    ? 'border-[#9A5B25] dark:border-[#C98A4B] font-bold text-[#241C16] dark:text-[#F4ECE0]'
-                    : 'border-transparent text-[#7D6D5B] dark:text-[#9E9282] hover:text-[#241C16] dark:hover:text-[#DFD6C7]'
-                }`}
-              >
-                {shelf} ({shelfCount})
-              </button>
-            );
-          })}
-
-          {!addingShelf ? (
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar border-b border-[var(--border-hairline)]">
             <button
               type="button"
-              onClick={() => setAddingShelf(true)}
-              className="min-h-[36px] px-2.5 py-1 text-xs text-[#9A5B25] dark:text-[#D59656] hover:underline flex items-center gap-1 whitespace-nowrap shrink-0"
+              onClick={() => setSelectedShelf('all')}
+              className={`min-h-[40px] px-3 text-xs transition-colors whitespace-nowrap shrink-0 border-b-2 -mb-px tabular-nums cursor-pointer ${
+                selectedShelf === 'all'
+                  ? 'border-[var(--accent-primary)] font-bold text-[var(--ink-primary)]'
+                  : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+              }`}
             >
-              <FolderPlus className="h-3.5 w-3.5" />
-              <span>رف جديد</span>
+              جميع الأرفف ({counts.all})
             </button>
-          ) : (
-            <form onSubmit={handleCreateShelf} className="flex items-center gap-1.5 shrink-0">
-              <input
-                type="text"
-                value={newShelfName}
-                onChange={(e) => setNewShelfName(e.target.value)}
-                placeholder="اسم الرف..."
-                autoFocus
-                className="h-8 w-32 rounded-lg border border-[#CFC0A8] dark:border-[#3A332C] bg-[#FAF6EE] dark:bg-[#1B1815] px-2.5 text-xs focus:outline-none"
-              />
-              <button
-                type="submit"
-                className="h-8 px-2.5 rounded-lg bg-[#9A5B25] text-white text-xs font-medium"
-              >
-                حفظ
-              </button>
+            {shelves.map((shelf) => {
+              const active = selectedShelf === shelf;
+              const shelfCount = shelfCounts.get(shelf) || 0;
+              return (
+                <button
+                  key={shelf}
+                  type="button"
+                  onClick={() => setSelectedShelf(shelf)}
+                  className={`min-h-[40px] px-3 text-xs transition-colors whitespace-nowrap shrink-0 border-b-2 -mb-px tabular-nums cursor-pointer ${
+                    active
+                      ? 'border-[var(--accent-primary)] font-bold text-[var(--ink-primary)]'
+                      : 'border-transparent text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {shelf} ({shelfCount})
+                </button>
+              );
+            })}
+
+            {!addingShelf ? (
               <button
                 type="button"
-                onClick={() => setAddingShelf(false)}
-                className="h-8 px-2 text-xs text-[#7D6D5B]"
+                onClick={() => setAddingShelf(true)}
+                className="min-h-[40px] px-3 text-xs font-semibold text-[var(--accent-primary)] hover:underline inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                إلغاء
+                <FolderPlus className="h-3.5 w-3.5" />
+                <span>رف جديد</span>
               </button>
-            </form>
-          )}
+            ) : (
+              <form onSubmit={handleCreateShelf} className="flex items-center gap-1.5 py-1 shrink-0">
+                <input
+                  type="text"
+                  value={newShelfName}
+                  onChange={(e) => setNewShelfName(e.target.value)}
+                  placeholder="اسم الرف..."
+                  aria-label="اسم الرف الجديد"
+                  autoFocus
+                  className="h-9 w-36 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-xs text-[var(--ink-primary)]"
+                />
+                <button
+                  type="submit"
+                  className="h-9 px-3 rounded-lg bg-[var(--accent-primary)] text-[var(--accent-on)] text-xs font-bold cursor-pointer"
+                >
+                  حفظ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAddingShelf(false)}
+                  className="h-9 px-2.5 text-xs text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
+                >
+                  إلغاء
+                </button>
+              </form>
+            )}
+          </div>
         </div>
       </section>
 
       {/* BOOKS DISPLAY: 3D INTERACTIVE LIBRARY, WOODEN SHELVES, OR DETAILED LIST */}
       {filteredBooks.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[#CFC0A8] dark:border-[#3A332C] bg-[#EDE4D3]/50 dark:bg-[#1E1B18]/60 p-10 text-center space-y-3">
-          <p className="font-arabic-book text-xl font-bold text-[#241C16] dark:text-[#EFE7DA]">
+        <div className="rounded-3xl border border-dashed border-[var(--border-strong)] bg-[var(--surface-elevated)]/70 p-12 text-center space-y-3">
+          <p className="font-arabic-book text-2xl font-bold text-[var(--ink-primary)]">
             لا توجد كتب في هذا العرض حالياً
           </p>
-          <p className="text-sm text-[#7D6D5B] dark:text-[#9E9282] max-w-md mx-auto">
-            يمكنك البحث عن آلاف الكتب العربية والإنجليزية المجانية أو استيراد ملفات EPUB و PDF من هاتفك.
+          <p className="text-sm text-[var(--ink-muted)] max-w-md mx-auto leading-relaxed">
+            يمكنك البحث عن الكتب العربية والإنجليزية الموثّقة مجاناً أو استيراد ملفات EPUB و PDF مباشرة من جهازك.
           </p>
           <div className="pt-2 flex justify-center">
             <button
               type="button"
               onClick={onGoExplore}
-              className="min-h-[44px] px-5 rounded-xl bg-[#9A5B25] text-[#FAF4EA] text-sm font-bold inline-flex items-center gap-2 hover:bg-[#824B1D] transition-colors"
+              className="min-h-[44px] px-5 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-on)] text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer"
             >
               <Plus className="h-4 w-4" />
               <span>ابحث وأضف كتاباً</span>
@@ -486,7 +522,7 @@ export function LibraryView({
       ) : viewMode === '3d' ? (
         <Suspense
           fallback={
-            <div className="h-[520px] sm:h-[600px] rounded-2xl border border-[#DDD1BC] dark:border-[#2E2924] bg-[#241A13] flex items-center justify-center text-sm text-[#DFC698]">
+            <div className="h-[520px] sm:h-[600px] rounded-3xl border border-[var(--border-hairline)] bg-[#221811] flex items-center justify-center text-sm text-[#E5CA9B]">
               جارٍ تجهيز المكتبة ثلاثية الأبعاد...
             </div>
           }
@@ -500,18 +536,19 @@ export function LibraryView({
           />
         </Suspense>
       ) : viewMode === 'shelf' ? (
-        <div className="space-y-9">
+        <div className="space-y-10">
           {shelfRows.map((row, rowIdx) => (
             <div key={rowIdx} className="relative">
-              {/* Books standing on the wooden shelf */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-x-5 gap-y-6 px-3 sm:px-6 items-end">
+              {/* Books standing upright on the wooden shelf */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-x-6 gap-y-6 px-3 sm:px-6 items-end">
                 {row.map((book) => (
                   <div key={book.id} className="group flex flex-col">
                     <div className="relative">
                       <button
                         type="button"
                         onClick={() => onOpenBook(book)}
-                        className="block w-full text-right transition-transform duration-200 hover:-translate-y-1.5 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9A5B25] rounded-sm"
+                        aria-label={`فتح كتاب ${book.title}`}
+                        className="block w-full text-right transition-transform duration-200 hover:-translate-y-2 active:scale-[0.98] rounded-sm cursor-pointer"
                       >
                         <BookCoverArt
                           title={book.title}
@@ -524,12 +561,12 @@ export function LibraryView({
                         />
                       </button>
 
-                      {/* Discrete details menu button */}
+                      {/* Accessible details menu button */}
                       <button
                         type="button"
                         onClick={() => onSelectBookDetails(book)}
                         aria-label={`خيارات كتاب ${book.title}`}
-                        className="absolute top-1.5 left-1.5 h-8 w-8 rounded-lg bg-black/50 text-[#FAF4EA] backdrop-blur-xs opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 flex items-center justify-center transition-opacity"
+                        className="absolute top-1.5 left-1.5 h-9 w-9 rounded-lg bg-black/55 text-[#FAF4EA] backdrop-blur-xs opacity-95 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
                       >
                         <MoreHorizontal className="h-4 w-4" />
                       </button>
@@ -541,30 +578,30 @@ export function LibraryView({
               {/* Tactile Walnut Wooden Shelf Ledge */}
               <div
                 aria-hidden="true"
-                className="wooden-shelf-ledge relative z-10 mt-0.5 h-3.5 w-full rounded-sm"
+                className="wooden-shelf-ledge relative z-10 mt-0.5 h-4 w-full rounded-sm"
               />
 
-              {/* Clean quiet caption & progress row below wooden shelf */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-x-5 gap-y-3 px-3 sm:px-6 pt-3">
+              {/* Clean quiet caption & progress row below shelf */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-x-6 gap-y-3 px-3 sm:px-6 pt-3.5">
                 {row.map((book) => (
                   <button
                     key={book.id}
                     type="button"
                     onClick={() => onSelectBookDetails(book)}
-                    className="text-right space-y-0.5 group/meta"
+                    className="text-right space-y-0.5 group/meta cursor-pointer"
                   >
                     <p
                       dir={book.direction}
-                      className="text-sm font-bold text-[#241C16] dark:text-[#EFE7DA] truncate group-hover/meta:text-[#9A5B25] dark:group-hover/meta:text-[#D59656] transition-colors"
+                      className="text-sm font-bold text-[var(--ink-primary)] truncate group-hover/meta:text-[var(--accent-primary)] transition-colors"
                     >
                       {book.title}
                     </p>
-                    <p className="text-[11px] text-[#7D6D5B] dark:text-[#9E9282] truncate tabular-nums">
+                    <p className="text-xs text-[var(--ink-muted)] truncate tabular-nums">
                       {book.progressPercent >= 100
                         ? `مكتمل · ${book.totalPages} ص`
                         : book.currentPage > 0
                           ? `صفحة ${Math.min(book.totalPages, book.currentPage + 1)}/${book.totalPages} · ${book.progressPercent}%`
-                          : `${book.author}`}
+                          : book.author}
                     </p>
                   </button>
                 ))}
@@ -573,19 +610,20 @@ export function LibraryView({
           ))}
         </div>
       ) : (
-        /* Organized Detailed List View */
-        <div className="divide-y divide-[#DDD1BC] dark:divide-[#2A2520] rounded-2xl border border-[#DDD1BC] dark:border-[#2E2924] bg-[#FAF6EE] dark:bg-[#1B1815] overflow-hidden">
+        /* Organized Editorial List View */
+        <div className="surface-card divide-y divide-[var(--border-hairline)] rounded-2xl overflow-hidden">
           {filteredBooks.map((book) => {
             const pageDisp = Math.min(book.totalPages, book.currentPage + 1);
             return (
               <div
                 key={book.id}
-                className="flex items-center gap-4 p-4 hover:bg-[#F2E9D8] dark:hover:bg-[#221E1A] transition-colors"
+                className="flex items-center gap-4 p-4 hover:bg-[var(--surface-subtle)]/70 transition-colors"
               >
                 <button
                   type="button"
                   onClick={() => onOpenBook(book)}
-                  className="w-14 shrink-0"
+                  aria-label={`فتح كتاب ${book.title}`}
+                  className="w-14 shrink-0 cursor-pointer transition-transform duration-200 hover:-translate-y-0.5"
                 >
                   <BookCoverArt
                     title={book.title}
@@ -601,27 +639,27 @@ export function LibraryView({
                 <button
                   type="button"
                   onClick={() => onOpenBook(book)}
-                  className="min-w-0 flex-1 text-right space-y-1.5"
+                  className="min-w-0 flex-1 text-right space-y-1.5 cursor-pointer"
                 >
                   <p
                     dir={book.direction}
                     className={`${
                       book.language === 'ar' ? 'font-arabic-book text-lg' : 'font-english-book text-base'
-                    } font-bold text-[#241C16] dark:text-[#EFE7DA] truncate`}
+                    } font-bold text-[var(--ink-primary)] truncate`}
                   >
                     {book.title}
                   </p>
-                  <p className="text-xs text-[#6C5D4E] dark:text-[#9E9282] truncate tabular-nums">
+                  <p className="text-xs text-[var(--ink-muted)] truncate tabular-nums">
                     {book.author} · {book.shelf} · صفحة {pageDisp} من {book.totalPages}
                   </p>
                   <div className="flex items-center gap-3">
-                    <div className="h-1.5 flex-1 max-w-xs overflow-hidden rounded-full bg-[#DFD2BC] dark:bg-[#312B25]">
+                    <div className="h-1.5 flex-1 max-w-xs overflow-hidden rounded-full bg-[var(--surface-subtle)]">
                       <div
-                        className="h-full rounded-full bg-[#9A5B25] dark:bg-[#C98A4B]"
+                        className="h-full rounded-full bg-[var(--accent-primary)]"
                         style={{width: `${book.progressPercent}%`}}
                       />
                     </div>
-                    <span className="text-xs font-semibold text-[#9A5B25] dark:text-[#D59656] tabular-nums">
+                    <span className="text-xs font-bold text-[var(--accent-primary)] tabular-nums">
                       {book.progressPercent}%
                     </span>
                   </div>
@@ -630,8 +668,8 @@ export function LibraryView({
                 <button
                   type="button"
                   onClick={() => onSelectBookDetails(book)}
-                  aria-label="تفاصيل الكتاب"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#6C5D4E] dark:text-[#9E9282] hover:bg-black/5 dark:hover:bg-white/5 shrink-0"
+                  aria-label={`تفاصيل كتاب ${book.title}`}
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink-primary)] shrink-0 transition-colors cursor-pointer"
                 >
                   <MoreHorizontal className="h-5 w-5" />
                 </button>

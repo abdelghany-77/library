@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import {
   Bookmark,
   BookOpen,
@@ -40,6 +40,14 @@ export function BookDetailSheet({
   const [manualPage, setManualPage] = useState(String(book.currentPage + 1));
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   const remainingMin = estimateRemainingMinutes(book.currentPage, book.totalPages);
   const currentPageDisplay = Math.min(book.totalPages, book.currentPage + 1);
 
@@ -73,16 +81,20 @@ export function BookDetailSheet({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`تفاصيل كتاب ${book.title}`}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs p-0 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-xl max-h-[88vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[#F6F0E4] dark:bg-[#191613] text-[#241C16] dark:text-[#DFD6C7] border border-[#DDD1BC] dark:border-[#2E2924] shadow-2xl"
+        className="animate-fade-up w-full sm:max-w-xl max-h-[88vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-[var(--surface-elevated)] text-[var(--ink-primary)] border border-[var(--border-hairline)]"
+        style={{boxShadow: 'var(--shadow-sheet)'}}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile grab handle */}
         <div className="sm:hidden flex justify-center pt-3 pb-1">
-          <div className="h-1.5 w-10 rounded-full bg-[#C9BBA4] dark:bg-[#3A332C]" />
+          <div className="h-1.5 w-10 rounded-full bg-[var(--border-strong)]" />
         </div>
 
         <div className="p-5 sm:p-6 space-y-6">
@@ -105,23 +117,24 @@ export function BookDetailSheet({
                 <h2
                   dir={book.direction}
                   className={`${
-                    book.language === 'ar' ? 'font-arabic-book text-xl' : 'font-english-book text-lg'
-                  } font-bold leading-snug text-[#241C16] dark:text-[#EFE7DA]`}
+                    book.language === 'ar' ? 'font-arabic-book text-xl sm:text-2xl' : 'font-english-book text-lg'
+                  } font-bold leading-snug text-[var(--ink-primary)]`}
                 >
                   {book.title}
                 </h2>
                 <button
+                  type="button"
                   onClick={onClose}
                   aria-label="إغلاق"
-                  className="min-h-[44px] min-w-[44px] -mt-2 -ml-2 flex items-center justify-center rounded-xl text-[#6C5D4E] dark:text-[#9E9282] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                  className="min-h-[44px] min-w-[44px] -mt-2 -ml-2 flex items-center justify-center rounded-xl text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
 
-              <p className="text-sm text-[#6C5D4E] dark:text-[#A99C8B]">{book.author}</p>
+              <p className="text-sm text-[var(--ink-secondary)]">{book.author}</p>
 
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#7D6D5B] dark:text-[#8E8172] tabular-nums pt-0.5">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--ink-muted)] tabular-nums pt-0.5">
                 <span>{book.language === 'ar' ? 'العربية' : 'English'}</span>
                 <span aria-hidden="true">·</span>
                 <span>{book.totalPages} صفحة</span>
@@ -130,63 +143,64 @@ export function BookDetailSheet({
               </div>
 
               {book.description && (
-                <p className="text-xs leading-relaxed text-[#5E5042] dark:text-[#B4A796] line-clamp-3 pt-1">
+                <p className="text-xs leading-relaxed text-[var(--ink-muted)] line-clamp-3 pt-1">
                   {book.description}
                 </p>
               )}
             </div>
           </div>
 
-          {/* Exact Reading Progress Box */}
-          <div className="rounded-xl bg-[#EDE4D3] dark:bg-[#221E1A] p-4 space-y-3.5">
+          {/* Flattened Editorial Progress Summary (Zero Nested Cards-Within-Cards) */}
+          <div className="rounded-2xl bg-[var(--surface-subtle)]/80 border border-[var(--border-hairline)] p-4 space-y-4">
             <div className="flex items-center justify-between text-sm">
-              <span className="font-semibold text-[#241C16] dark:text-[#EFE7DA]">
-                تقدم القراءة المحفوظ
-              </span>
-              <span className="font-bold text-[#9A5B25] dark:text-[#D59656] tabular-nums">
+              <span className="font-bold text-[var(--ink-primary)]">تقدم القراءة المحفوظ</span>
+              <span className="font-bold text-[var(--accent-primary)] tabular-nums">
                 {book.progressPercent}%
               </span>
             </div>
 
-            <div className="h-2 w-full overflow-hidden rounded-full bg-[#D9CCB6] dark:bg-[#332D27]">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--border-hairline)]">
               <div
-                className="h-full rounded-full bg-[#9A5B25] dark:bg-[#C98A4B] transition-all duration-300"
+                className="h-full rounded-full bg-[var(--accent-primary)] transition-all duration-300"
                 style={{width: `${book.progressPercent}%`}}
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-2 pt-1 text-center">
-              <div className="rounded-lg bg-[#F6F0E4]/80 dark:bg-[#191613] px-2 py-2.5">
-                <p className="text-[11px] text-[#7D6D5B] dark:text-[#9E9282]">آخر صفحة</p>
-                <p className="text-sm font-bold tabular-nums mt-0.5">
+            <div className="grid grid-cols-3 divide-x divide-x-reverse divide-[var(--border-hairline)] text-center py-1">
+              <div className="px-2">
+                <p className="text-[11px] text-[var(--ink-muted)]">آخر صفحة</p>
+                <p className="text-sm font-bold tabular-nums text-[var(--ink-primary)] mt-0.5">
                   {currentPageDisplay} / {book.totalPages}
                 </p>
               </div>
-              <div className="rounded-lg bg-[#F6F0E4]/80 dark:bg-[#191613] px-2 py-2.5">
-                <p className="text-[11px] text-[#7D6D5B] dark:text-[#9E9282]">وقت القراءة</p>
-                <p className="text-sm font-bold tabular-nums mt-0.5">
+              <div className="px-2">
+                <p className="text-[11px] text-[var(--ink-muted)]">وقت القراءة</p>
+                <p className="text-sm font-bold tabular-nums text-[var(--ink-primary)] mt-0.5">
                   {formatReadingDuration(book.readingSeconds)}
                 </p>
               </div>
-              <div className="rounded-lg bg-[#F6F0E4]/80 dark:bg-[#191613] px-2 py-2.5">
-                <p className="text-[11px] text-[#7D6D5B] dark:text-[#9E9282]">المتبقي</p>
-                <p className="text-sm font-bold tabular-nums mt-0.5">
+              <div className="px-2">
+                <p className="text-[11px] text-[var(--ink-muted)]">المتبقي</p>
+                <p className="text-sm font-bold tabular-nums text-[var(--ink-primary)] mt-0.5">
                   {book.progressPercent >= 100 ? 'مكتمل' : `~${remainingMin} د`}
                 </p>
               </div>
             </div>
 
             {book.currentChapterTitle && (
-              <p className="text-xs text-[#6C5D4E] dark:text-[#9E9282] truncate">
-                توقفت عند: <span className="font-medium text-[#241C16] dark:text-[#DFD6C7]">{book.currentChapterTitle}</span>
+              <p className="text-xs text-[var(--ink-muted)] truncate">
+                توقفت عند:{' '}
+                <span className="font-semibold text-[var(--ink-primary)]">
+                  {book.currentChapterTitle}
+                </span>
               </p>
             )}
 
             {/* Manual Last-Page Sync Input */}
-            <div className="flex items-center gap-2 pt-1 border-t border-[#DDD1BC] dark:border-[#2E2924]">
+            <div className="flex items-center gap-2 pt-3 border-t border-[var(--border-hairline)]">
               <label
                 htmlFor="manual-page-input"
-                className="text-xs text-[#6C5D4E] dark:text-[#9E9282] shrink-0"
+                className="text-xs font-medium text-[var(--ink-secondary)] shrink-0"
               >
                 ضبط صفحة الوصول:
               </label>
@@ -197,12 +211,12 @@ export function BookDetailSheet({
                 max={book.totalPages}
                 value={manualPage}
                 onChange={(e) => setManualPage(e.target.value)}
-                className="w-20 rounded-lg border border-[#D4C5AE] dark:border-[#3A332C] bg-[#F6F0E4] dark:bg-[#141210] px-2.5 py-1.5 text-sm font-medium tabular-nums text-center focus:outline-none focus:ring-2 focus:ring-[#9A5B25]/40"
+                className="w-20 min-h-[38px] rounded-lg border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-2.5 text-sm font-semibold tabular-nums text-center text-[var(--ink-primary)]"
               />
               <button
                 type="button"
                 onClick={handleManualPageSave}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#241C16] dark:bg-[#DFD6C7] text-[#F6F0E4] dark:text-[#141210] text-xs font-medium hover:opacity-90 transition-opacity whitespace-nowrap"
+                className="min-h-[38px] px-3.5 rounded-lg bg-[var(--ink-primary)] text-[var(--surface-canvas)] text-xs font-bold hover:opacity-90 transition-opacity whitespace-nowrap cursor-pointer"
               >
                 حفظ الصفحة
               </button>
@@ -211,7 +225,8 @@ export function BookDetailSheet({
                   type="button"
                   onClick={handleResetProgress}
                   title="إعادة التقدم للبداية"
-                  className="mr-auto min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[#7D6D5B] hover:text-[#8F2D2D] hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                  aria-label="إعادة التقدم للبداية"
+                  className="mr-auto min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[var(--ink-muted)] hover:text-[var(--status-danger)] hover:bg-[var(--status-danger-soft)] transition-colors cursor-pointer"
                 >
                   <RotateCcw className="h-4 w-4" />
                 </button>
@@ -223,7 +238,7 @@ export function BookDetailSheet({
           <button
             type="button"
             onClick={() => onOpenBook(book)}
-            className="w-full min-h-[48px] rounded-xl bg-[#9A5B25] hover:bg-[#844C1E] dark:bg-[#C98A4B] dark:hover:bg-[#B87A3E] text-[#FAF4EA] dark:text-[#141210] font-bold text-sm flex items-center justify-center gap-2 transition-colors shadow-sm"
+            className="w-full min-h-[48px] rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-on)] font-bold text-sm flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer"
           >
             <BookOpen className="h-4 w-4" />
             <span>
@@ -236,17 +251,18 @@ export function BookDetailSheet({
           {/* Status & Shelf Organization */}
           <div className="space-y-4">
             <div className="space-y-2">
-              <p className="text-xs font-semibold text-[#6C5D4E] dark:text-[#9E9282] flex items-center gap-1.5">
-                <CheckCircle2 className="h-3.5 w-3.5" />
+              <p className="text-xs font-semibold text-[var(--ink-secondary)] flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
                 <span>حالة القراءة</span>
               </p>
-              <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#EDE4D3] dark:bg-[#221E1A] p-1">
+              <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--surface-subtle)] p-1 border border-[var(--border-hairline)]">
                 {STATUS_OPTIONS.map((opt) => {
                   const active = book.status === opt.value;
                   return (
                     <button
                       key={opt.value}
                       type="button"
+                      aria-pressed={active}
                       onClick={() =>
                         onUpdateBook(book.id, {
                           status: opt.value,
@@ -254,10 +270,10 @@ export function BookDetailSheet({
                           completedAt: opt.value === 'finished' ? Date.now() : null,
                         })
                       }
-                      className={`min-h-[40px] rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                      className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                         active
-                          ? 'bg-[#F6F0E4] dark:bg-[#332D27] text-[#241C16] dark:text-[#F5EEE2] shadow-xs'
-                          : 'text-[#6C5D4E] dark:text-[#9E9282] hover:text-[#241C16] dark:hover:text-[#DFD6C7]'
+                          ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-xs'
+                          : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                       }`}
                     >
                       {opt.label}
@@ -268,8 +284,8 @@ export function BookDetailSheet({
             </div>
 
             <div className="space-y-2">
-              <p className="text-xs font-semibold text-[#6C5D4E] dark:text-[#9E9282] flex items-center gap-1.5">
-                <FolderOpen className="h-3.5 w-3.5" />
+              <p className="text-xs font-semibold text-[var(--ink-secondary)] flex items-center gap-1.5">
+                <FolderOpen className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
                 <span>الرف المخصص</span>
               </p>
               <div className="flex flex-wrap gap-1.5">
@@ -279,11 +295,12 @@ export function BookDetailSheet({
                     <button
                       key={shelf}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => onUpdateBook(book.id, {shelf})}
-                      className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                      className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                         active
-                          ? 'bg-[#241C16] dark:bg-[#DFD6C7] text-[#F6F0E4] dark:text-[#141210]'
-                          : 'bg-[#EDE4D3] dark:bg-[#221E1A] text-[#5C4E41] dark:text-[#B4A796] hover:bg-[#E2D6C0] dark:hover:bg-[#2C2722]'
+                          ? 'bg-[var(--ink-primary)] text-[var(--surface-canvas)]'
+                          : 'bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--surface-hover)]'
                       }`}
                     >
                       {shelf}
@@ -296,11 +313,11 @@ export function BookDetailSheet({
 
           {/* Bookmarks & Highlights Quick Jump */}
           {(book.bookmarks.length > 0 || book.highlights.length > 0) && (
-            <div className="space-y-3 pt-2 border-t border-[#DDD1BC] dark:border-[#2E2924]">
+            <div className="space-y-3.5 pt-3 border-t border-[var(--border-hairline)]">
               {book.bookmarks.length > 0 && (
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold text-[#6C5D4E] dark:text-[#9E9282] flex items-center gap-1.5">
-                    <Bookmark className="h-3.5 w-3.5 text-[#8F2D2D]" />
+                  <p className="text-xs font-semibold text-[var(--ink-secondary)] flex items-center gap-1.5">
+                    <Bookmark className="h-3.5 w-3.5 text-[var(--status-danger)]" />
                     <span>العلامات المرجعية ({book.bookmarks.length})</span>
                   </p>
                   <div className="space-y-1.5">
@@ -309,13 +326,13 @@ export function BookDetailSheet({
                         key={bm.id}
                         type="button"
                         onClick={() => onOpenBook(book, bm.pageIndex)}
-                        className="w-full text-right rounded-xl bg-[#EDE4D3]/70 dark:bg-[#221E1A] hover:bg-[#E5D9C3] dark:hover:bg-[#2B2621] p-3 transition-colors"
+                        className="w-full text-right rounded-xl bg-[var(--surface-subtle)] hover:bg-[var(--surface-hover)] p-3 transition-colors cursor-pointer"
                       >
-                        <div className="flex items-center justify-between text-xs text-[#8F2D2D] dark:text-[#D57373] font-medium mb-1">
+                        <div className="flex items-center justify-between text-xs text-[var(--status-danger)] font-semibold mb-1">
                           <span className="truncate">{bm.chapterTitle}</span>
                           <span className="tabular-nums shrink-0 mr-2">صفحة {bm.pageIndex + 1}</span>
                         </div>
-                        <p className="text-xs text-[#5E5042] dark:text-[#B4A796] line-clamp-2">
+                        <p className="text-xs text-[var(--ink-secondary)] line-clamp-2">
                           {bm.excerpt}
                         </p>
                       </button>
@@ -326,8 +343,8 @@ export function BookDetailSheet({
 
               {book.highlights.length > 0 && (
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold text-[#6C5D4E] dark:text-[#9E9282] flex items-center gap-1.5">
-                    <Quote className="h-3.5 w-3.5 text-[#9A5B25]" />
+                  <p className="text-xs font-semibold text-[var(--ink-secondary)] flex items-center gap-1.5">
+                    <Quote className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
                     <span>الاقتباسات والملاحظات ({book.highlights.length})</span>
                   </p>
                   <div className="space-y-1.5">
@@ -336,18 +353,16 @@ export function BookDetailSheet({
                         key={hl.id}
                         type="button"
                         onClick={() => onOpenBook(book, hl.pageIndex)}
-                        className="w-full text-right rounded-xl bg-[#EDE4D3]/70 dark:bg-[#221E1A] hover:bg-[#E5D9C3] dark:hover:bg-[#2B2621] p-3 transition-colors"
+                        className="w-full text-right rounded-xl bg-[var(--surface-subtle)] hover:bg-[var(--surface-hover)] p-3 transition-colors cursor-pointer"
                       >
                         <p
                           dir={book.direction}
-                          className="text-xs font-medium text-[#241C16] dark:text-[#EFE7DA] line-clamp-2"
+                          className="text-xs font-semibold text-[var(--ink-primary)] line-clamp-2"
                         >
                           «{hl.text}»
                         </p>
                         {hl.note && (
-                          <p className="text-[11px] text-[#7D6D5B] dark:text-[#9E9282] mt-1">
-                            {hl.note}
-                          </p>
+                          <p className="text-[11px] text-[var(--ink-muted)] mt-1">{hl.note}</p>
                         )}
                       </button>
                     ))}
@@ -358,8 +373,8 @@ export function BookDetailSheet({
           )}
 
           {/* Footer Meta & Safe Delete */}
-          <div className="flex items-center justify-between pt-3 border-t border-[#DDD1BC] dark:border-[#2E2924]">
-            <span className="text-[11px] text-[#7D6D5B] dark:text-[#8E8172] flex items-center gap-1">
+          <div className="flex items-center justify-between pt-3 border-t border-[var(--border-hairline)]">
+            <span className="text-xs text-[var(--ink-muted)] flex items-center gap-1.5">
               <Clock className="h-3.5 w-3.5" />
               <span>
                 {book.lastReadAt
@@ -372,7 +387,7 @@ export function BookDetailSheet({
               <button
                 type="button"
                 onClick={() => setConfirmDelete(true)}
-                className="min-h-[40px] px-3 rounded-lg text-xs font-medium text-[#8F2D2D] dark:text-[#D57373] hover:bg-[#8F2D2D]/10 flex items-center gap-1.5 transition-colors"
+                className="min-h-[42px] px-3 rounded-xl text-xs font-semibold text-[var(--status-danger)] hover:bg-[var(--status-danger-soft)] flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>حذف الكتاب</span>
@@ -382,7 +397,7 @@ export function BookDetailSheet({
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(false)}
-                  className="min-h-[38px] px-3 rounded-lg text-xs text-[#6C5D4E] dark:text-[#9E9282]"
+                  className="min-h-[40px] px-3 rounded-xl text-xs text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] cursor-pointer"
                 >
                   إلغاء
                 </button>
@@ -392,7 +407,7 @@ export function BookDetailSheet({
                     await onDeleteBook(book.id);
                     onClose();
                   }}
-                  className="min-h-[38px] px-3.5 rounded-lg text-xs font-semibold bg-[#8F2D2D] text-white"
+                  className="min-h-[40px] px-3.5 rounded-xl text-xs font-bold bg-[var(--status-danger)] text-white cursor-pointer"
                 >
                   تأكيد الحذف
                 </button>

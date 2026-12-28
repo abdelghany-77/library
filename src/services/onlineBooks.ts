@@ -2,6 +2,7 @@ import {Capacitor, CapacitorHttp} from '@capacitor/core';
 import type {Book, BookContent, OnlineBookResult, OnlineSearchResponse} from '../types/book';
 import {
   detectLanguage,
+  isGarbledArabicOcr,
   parseEpubBuffer,
   parsePdfBuffer,
   parsePlainTextToChapters,
@@ -16,45 +17,64 @@ import {
 
 export const INSTANT_CURATED_BOOKS: OnlineBookResult[] = [
   {
-    id: 'archive-bukhala',
-    source: 'archive',
-    archiveId: 'bukhala',
+    id: 'wikisource-bukhala',
+    source: 'wikisource',
     title: 'كتاب البخلاء',
     author: 'أبو عثمان الجاحظ',
     language: 'ar',
     subjects: ['أدب ساخر', 'تراث عربي'],
+    downloadUrl:
+      'https://ws-export.wmcloud.org/?lang=ar&page=%D8%A7%D9%84%D8%A8%D8%AE%D9%84%D8%A7%D8%A1&format=epub-3',
     downloadFormat: 'epub',
+    isVerifiedDigital: true,
   },
   {
-    id: 'archive-muhamadaboras05_gmail',
-    source: 'archive',
-    archiveId: 'muhamadaboras05_gmail',
-    title: 'وحي القلم',
-    author: 'مصطفى صادق الرافعي',
+    id: 'wikisource-kalila',
+    source: 'wikisource',
+    title: 'كليلة ودمنة',
+    author: 'عبد الله بن المقفع',
     language: 'ar',
-    subjects: ['أدب ومقالات', 'تراث حديث'],
+    subjects: ['حكايات وحكمة', 'تراث عربي'],
+    downloadUrl:
+      'https://ws-export.wmcloud.org/?lang=ar&page=%D9%83%D9%84%D9%8A%D9%84%D8%A9%20%D9%88%D8%AF%D9%85%D9%86%D8%A9&format=epub-3',
     downloadFormat: 'epub',
+    isVerifiedDigital: true,
   },
   {
-    id: 'archive-diwan_20170911_2151',
-    source: 'archive',
-    archiveId: 'diwan_20170911_2151',
-    title: 'مقدمة ابن خلدون',
-    author: 'عبد الرحمن بن خلدون',
+    id: 'wikisource-tawq',
+    source: 'wikisource',
+    title: 'طوق الحمامة',
+    author: 'ابن حزم الأندلسي',
     language: 'ar',
-    subjects: ['تاريخ', 'علم الاجتماع', 'تراث عربي'],
+    subjects: ['أدب أندلسي', 'تراث عربي'],
+    downloadUrl:
+      'https://ws-export.wmcloud.org/?lang=ar&page=%D8%B7%D9%88%D9%82%20%D8%A7%D9%84%D8%AD%D9%85%D8%A7%D9%85%D8%A9&format=epub-3',
     downloadFormat: 'epub',
-    year: '1377',
+    isVerifiedDigital: true,
   },
   {
-    id: 'archive-123boukrika44_maktoob_20140109_2134',
-    source: 'archive',
-    archiveId: '123boukrika44_maktoob_20140109_2134',
-    title: 'ألف ليلة وليلة',
+    id: 'wikisource-nazarat',
+    source: 'wikisource',
+    title: 'النظرات',
+    author: 'مصطفى لطفي المنفلوطي',
+    language: 'ar',
+    subjects: ['مقالات أدبية', 'أدب عربي حديث'],
+    downloadUrl:
+      'https://ws-export.wmcloud.org/?lang=ar&page=%D8%A7%D9%84%D9%86%D8%B8%D8%B1%D8%A7%D8%AA&format=epub-3',
+    downloadFormat: 'epub',
+    isVerifiedDigital: true,
+  },
+  {
+    id: 'wikisource-alf-laila',
+    source: 'wikisource',
+    title: 'ألف ليلة وليلة — الجزء الأول',
     author: 'تراث أدبي عربي',
     language: 'ar',
-    subjects: ['أدب عربي', 'حكايات'],
+    subjects: ['حكايات شعبية', 'تراث عربي'],
+    downloadUrl:
+      'https://ws-export.wmcloud.org/?lang=ar&page=%D8%A3%D9%84%D9%81%20%D9%84%D9%8A%D9%84%D8%A9%20%D9%88%D9%84%D9%8A%D9%84%D8%A9%2F%D8%A7%D9%84%D8%AC%D8%B2%D8%A1%20%D8%A7%D9%84%D8%A3%D9%88%D9%84&format=epub-3',
     downloadFormat: 'epub',
+    isVerifiedDigital: true,
   },
   {
     id: 'gutendex-1342',
@@ -66,6 +86,7 @@ export const INSTANT_CURATED_BOOKS: OnlineBookResult[] = [
     downloadUrl: 'https://www.gutenberg.org/ebooks/1342.epub.noimages',
     downloadFormat: 'epub',
     year: '1813',
+    isVerifiedDigital: true,
   },
   {
     id: 'gutendex-2554',
@@ -77,6 +98,7 @@ export const INSTANT_CURATED_BOOKS: OnlineBookResult[] = [
     downloadUrl: 'https://www.gutenberg.org/ebooks/2554.epub.noimages',
     downloadFormat: 'epub',
     year: '1866',
+    isVerifiedDigital: true,
   },
   {
     id: 'gutendex-84',
@@ -88,17 +110,7 @@ export const INSTANT_CURATED_BOOKS: OnlineBookResult[] = [
     downloadUrl: 'https://www.gutenberg.org/ebooks/84.epub.noimages',
     downloadFormat: 'epub',
     year: '1818',
-  },
-  {
-    id: 'gutendex-11',
-    source: 'gutendex',
-    title: "Alice's Adventures in Wonderland",
-    author: 'Lewis Carroll',
-    language: 'en',
-    subjects: ['Fantasy', 'Classic'],
-    downloadUrl: 'https://www.gutenberg.org/ebooks/11.epub.noimages',
-    downloadFormat: 'epub',
-    year: '1865',
+    isVerifiedDigital: true,
   },
 ];
 
@@ -226,7 +238,7 @@ async function searchDirectFromDevice(
         language: hasAr || lang === 'ar' ? 'ar' : 'en',
         coverUrl: `https://archive.org/services/img/${encodeURIComponent(doc.identifier)}`,
         subjects: [],
-        downloadFormat: hasEpub ? 'epub' : hasPdf ? 'pdf' : 'txt',
+        downloadFormat: hasPdf ? 'pdf' : hasEpub ? 'epub' : 'txt',
         year: doc.year ? String(doc.year) : undefined,
       });
     }
@@ -277,27 +289,68 @@ async function searchDirectFromDevice(
       : topTitle.trim();
   };
 
+  const fetchWikisource = async (qStr: string): Promise<OnlineBookResult[]> => {
+    if (lang === 'en' || qStr.trim().length < 2) return [];
+    const osData = await fetchJsonFast(
+      `https://ar.wikisource.org/w/api.php?action=opensearch&search=${encodeURIComponent(
+        qStr.trim(),
+      )}&limit=8&namespace=0&format=json`,
+      3200,
+      signal,
+    );
+    const rawTitles: string[] = Array.isArray(osData?.[1]) ? osData[1] : [];
+    const roots = new Set<string>();
+    for (const t of rawTitles) {
+      if (!t || /مجلة الرسالة|بروتوكول|اتفاقية/i.test(t)) continue;
+      if (t.includes('/')) {
+        const [r, sub] = t.split('/');
+        roots.add(/^الجزء\s/i.test(sub || '') ? t : r);
+      } else {
+        roots.add(t);
+      }
+    }
+    return Array.from(roots)
+      .slice(0, 5)
+      .map((title) => ({
+        id: `wikisource-${encodeURIComponent(title)}`,
+        source: 'wikisource' as const,
+        title,
+        author: 'ويكي مصدر العربية',
+        language: 'ar' as const,
+        subjects: ['نص رقمي موثّق', 'ويكي مصدر'],
+        downloadUrl: `https://ws-export.wmcloud.org/?lang=ar&page=${encodeURIComponent(title)}&format=epub-3`,
+        downloadFormat: 'epub' as const,
+        isVerifiedDigital: true,
+      }));
+  };
+
   // Run Round 1 in parallel!
   const primaryClause = buildNativeLuceneQuery(query, false);
-  const [archPrimary, gutPrimary, olCanonical] = await Promise.all([
-    fetchArchive(primaryClause, epubOnly),
+  const [wsPrimary, archPrimary, gutPrimary, olCanonical] = await Promise.all([
+    fetchWikisource(query),
+    epubOnly ? Promise.resolve([]) : fetchArchive(primaryClause, false),
     fetchGutendex(query),
     fetchOlTitle(),
   ]);
-  results.push(...archPrimary, ...gutPrimary);
+  results.push(...wsPrimary, ...archPrimary, ...gutPrimary);
 
   // Only do Round 2 if Round 1 returned < 3 items
   if (results.length < 3 && query.trim().length >= 2) {
     const tasks: Array<Promise<OnlineBookResult[]>> = [];
     if (olCanonical && normalizeSearchText(olCanonical) !== normalizeSearchText(query)) {
-      tasks.push(
-        fetchArchive(buildNativeLuceneQuery(olCanonical, false), epubOnly).then((extra) => {
-          if (extra.length > 0) correctedQuery = olCanonical;
-          return extra;
-        }),
-      );
+      tasks.push(fetchWikisource(olCanonical));
+      if (!epubOnly) {
+        tasks.push(
+          fetchArchive(buildNativeLuceneQuery(olCanonical, false), false).then((extra) => {
+            if (extra.length > 0) correctedQuery = olCanonical;
+            return extra;
+          }),
+        );
+      }
     }
-    tasks.push(fetchArchive(buildNativeLuceneQuery(olCanonical || query, true), epubOnly));
+    if (!epubOnly) {
+      tasks.push(fetchArchive(buildNativeLuceneQuery(olCanonical || query, true), false));
+    }
     results.push(...(await Promise.all(tasks)).flat());
   }
 
@@ -309,7 +362,7 @@ async function searchDirectFromDevice(
     if (relaxed.length > 0) {
       results.push(...relaxed);
       relaxedEpubFilter = true;
-      notice = 'لم نجد نسخة EPUB لهذا البحث، فعرضنا لك النسخ المتاحة (PDF / نصي) تلقائياً.';
+      notice = 'لم نجد نسخة نصية رقمية موثّقة لهذا الكتاب، فعرضنا لك النسخ المتاحة (PDF) تلقائياً.';
     }
   }
 
@@ -322,16 +375,34 @@ async function searchDirectFromDevice(
   });
 
   unique.sort((a, b) => {
+    const bonus = (r: OnlineBookResult) => {
+      const fmt =
+        r.source === 'wikisource' || r.isVerifiedDigital
+          ? 18
+          : r.source === 'gutendex'
+            ? 14
+            : r.downloadFormat === 'pdf'
+              ? 7
+              : 4;
+      const cleanEdition =
+        r.source === 'archive' &&
+        /(نسخة\s*(?:سليمة|أصلية|منسقة|مدققة|منقحة|مصححة|واضحة)|طبعة\s*(?:أصلية|منقحة|مصححة)|مؤسسة\s*هنداوي|هنداوي)/i.test(
+          `${r.title} ${r.author}`,
+        )
+          ? 14
+          : 0;
+      return fmt + cleanEdition;
+    };
     const scoreA =
       Math.max(
         computeFuzzyRelevance(query, `${a.title} ${a.author}`),
         correctedQuery ? computeFuzzyRelevance(correctedQuery, `${a.title} ${a.author}`) : 0,
-      ) + (a.downloadFormat === 'epub' ? 8 : a.downloadFormat === 'pdf' ? 5 : 2);
+      ) + bonus(a);
     const scoreB =
       Math.max(
         computeFuzzyRelevance(query, `${b.title} ${b.author}`),
         correctedQuery ? computeFuzzyRelevance(correctedQuery, `${b.title} ${b.author}`) : 0,
-      ) + (b.downloadFormat === 'epub' ? 8 : b.downloadFormat === 'pdf' ? 5 : 2);
+      ) + bonus(b);
     return scoreB - scoreA;
   });
 
@@ -398,56 +469,113 @@ export async function searchOnlineBooks(
   return responseData;
 }
 
+export type BookCopyQuality = 'original' | 'scan' | 'ocr' | 'broken_font' | 'upgraded';
+
 interface FetchedBookPayload {
   format: string;
+  quality: BookCopyQuality;
   buffer?: ArrayBuffer;
   text?: string;
+}
+
+function isAuxiliaryPdfName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return /(^|[\s_\-/])(0|00|cover|ghilaf|index|fahras|toc|غلاف|فهرس|واجهة)\.pdf$/i.test(lower);
 }
 
 async function fetchNativePayload(
   result: OnlineBookResult,
   preferFormat?: 'epub' | 'pdf' | 'txt',
 ): Promise<FetchedBookPayload> {
-  let candidates: Array<{url: string; format: 'epub' | 'pdf' | 'txt'}> = [];
+  let candidates: Array<{url: string; format: 'epub' | 'pdf' | 'txt'; quality: BookCopyQuality}> =
+    [];
 
   if (result.downloadUrl) {
     candidates.push({
       url: result.downloadUrl,
-      format: (result.downloadFormat === 'pdf' || result.downloadFormat === 'txt'
-        ? result.downloadFormat
-        : 'epub'),
+      format:
+        result.downloadFormat === 'pdf' || result.downloadFormat === 'txt'
+          ? result.downloadFormat
+          : 'epub',
+      quality: 'original',
     });
   } else if (result.archiveId) {
     const meta = await fetchJsonFast(
       `https://archive.org/metadata/${encodeURIComponent(result.archiveId)}`,
       8000,
     );
-    const files: Array<{name: string; size?: string; private?: string}> = (meta?.files || []).filter(
-      (f: {private?: string}) => f.private !== 'true',
-    );
+    const files: Array<{name: string; size?: string; source?: string; private?: string}> = (
+      meta?.files || []
+    ).filter((f: {private?: string}) => f.private !== 'true');
     const toSize = (f: {size?: string}) => Number(f.size || 0);
-    const epub = files
-      .filter((f) => f.name.toLowerCase().endsWith('.epub') && toSize(f) < 18 * 1024 * 1024)
-      .sort((a, b) => toSize(a) - toSize(b))[0];
-    const pdf = files
-      .filter((f) => f.name.toLowerCase().endsWith('.pdf') && toSize(f) < 18 * 1024 * 1024)
-      .sort((a, b) => toSize(a) - toSize(b))[0];
-    const txt = files
-      .filter(
-        (f) =>
-          (f.name.toLowerCase().endsWith('_djvu.txt') || f.name.toLowerCase().endsWith('.txt')) &&
-          !f.name.toLowerCase().includes('meta') &&
-          toSize(f) < 10 * 1024 * 1024,
-      )
-      .sort((a, b) => toSize(a) - toSize(b))[0];
+    const isOriginal = (f: {source?: string}) =>
+      String(f.source || '').toLowerCase() === 'original';
 
-    const make = (f: {name: string}, format: 'epub' | 'pdf' | 'txt') => ({
+    const make = (
+      f: {name: string},
+      format: 'epub' | 'pdf' | 'txt',
+      quality: BookCopyQuality,
+    ) => ({
       url: `https://archive.org/download/${encodeURIComponent(result.archiveId!)}/${encodeArchivePath(f.name)}`,
       format,
+      quality,
     });
-    if (epub) candidates.push(make(epub, 'epub'));
-    if (pdf) candidates.push(make(pdf, 'pdf'));
-    if (txt) candidates.push(make(txt, 'txt'));
+
+    const validEpubs = files.filter((f) => {
+      const lower = f.name.toLowerCase();
+      return (
+        lower.endsWith('.epub') &&
+        !lower.endsWith('_lcp.epub') &&
+        !lower.includes('encrypted') &&
+        toSize(f) > 500 &&
+        toSize(f) < 22 * 1024 * 1024
+      );
+    });
+    const origEpub = validEpubs.filter(isOriginal).sort((a, b) => toSize(a) - toSize(b))[0];
+    const derivEpub = validEpubs.filter((f) => !isOriginal(f)).sort((a, b) => toSize(a) - toSize(b))[0];
+
+    const validPdfs = files.filter(
+      (f) => f.name.toLowerCase().endsWith('.pdf') && toSize(f) > 2000 && toSize(f) < 28 * 1024 * 1024,
+    );
+    const origPdfs = validPdfs.filter(isOriginal);
+    const hasMainOrigPdf = origPdfs.some((f) => !isAuxiliaryPdfName(f.name) && toSize(f) >= 350 * 1024);
+    const origPdf = origPdfs.sort((a, b) => {
+      if (hasMainOrigPdf) {
+        const aAux = isAuxiliaryPdfName(a.name) || toSize(a) < 350 * 1024 ? 1 : 0;
+        const bAux = isAuxiliaryPdfName(b.name) || toSize(b) < 350 * 1024 ? 1 : 0;
+        if (aAux !== bAux) return aAux - bAux;
+      }
+      const volRegex = /(?:\b|[_-])0*([1-9])\b/i;
+      const aVol = a.name.match(volRegex);
+      const bVol = b.name.match(volRegex);
+      if (aVol && bVol && aVol[1] !== bVol[1]) return Number(aVol[1]) - Number(bVol[1]);
+      return toSize(b) - toSize(a);
+    })[0];
+    const derivPdf = validPdfs.filter((f) => !isOriginal(f)).sort((a, b) => toSize(a) - toSize(b))[0];
+
+    const validTxts = files.filter((f) => {
+      const lower = f.name.toLowerCase();
+      return (
+        (lower.endsWith('_djvu.txt') || lower.endsWith('.txt')) &&
+        !lower.includes('meta') &&
+        toSize(f) > 500 &&
+        toSize(f) < 10 * 1024 * 1024
+      );
+    });
+    const origTxt = validTxts
+      .filter((f) => isOriginal(f) && !f.name.toLowerCase().endsWith('_djvu.txt'))
+      .sort((a, b) => toSize(b) - toSize(a))[0];
+    const derivTxt = validTxts
+      .filter((f) => !isOriginal(f) || f.name.toLowerCase().endsWith('_djvu.txt'))
+      .sort((a, b) => toSize(a) - toSize(b))[0];
+
+    // Strict zero-OCR priority: Original EPUB -> Original PDF -> Scanned PDF -> Original TXT -> OCR fallback
+    if (origEpub) candidates.push(make(origEpub, 'epub', 'original'));
+    if (origPdf) candidates.push(make(origPdf, 'pdf', 'original'));
+    if (derivPdf) candidates.push(make(derivPdf, 'pdf', 'scan'));
+    if (origTxt) candidates.push(make(origTxt, 'txt', 'original'));
+    if (derivEpub) candidates.push(make(derivEpub, 'epub', 'ocr'));
+    if (derivTxt) candidates.push(make(derivTxt, 'txt', 'ocr'));
 
     if (preferFormat) {
       candidates = [
@@ -469,6 +597,9 @@ async function fetchNativePayload(
         responseType: isBinary ? 'arraybuffer' : 'text',
         connectTimeout: 15000,
         readTimeout: 25000,
+        headers: {
+          'User-Agent': 'WaraqReader/1.0 (https://waraq.app; contact@waraq.app)',
+        },
       });
       if (res.status >= 200 && res.status < 300 && res.data) {
         if (isBinary) {
@@ -479,10 +610,10 @@ async function fetchNativePayload(
                 ? res.data
                 : new Uint8Array(res.data).buffer;
           if (buf.byteLength > 200) {
-            return {format: cand.format, buffer: buf};
+            return {format: cand.format, quality: cand.quality, buffer: buf};
           }
         } else {
-          return {format: cand.format, text: String(res.data)};
+          return {format: cand.format, quality: cand.quality, text: String(res.data)};
         }
       }
     } catch {
@@ -498,6 +629,7 @@ async function fetchWebPayload(
   preferFormat?: 'epub' | 'pdf' | 'txt',
 ): Promise<FetchedBookPayload> {
   let resolvedFormat: string = preferFormat || result.downloadFormat || 'txt';
+  let resolvedQuality: BookCopyQuality = 'original';
   const params = new URLSearchParams();
   if (result.archiveId) {
     params.set('archiveId', result.archiveId);
@@ -510,7 +642,7 @@ async function fetchWebPayload(
   let response: Response;
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 35000);
+    const timer = setTimeout(() => controller.abort(), 38000);
     try {
       response = await fetch(`/api/books/fetch?${params.toString()}`, {
         signal: controller.signal,
@@ -527,6 +659,10 @@ async function fetchWebPayload(
 
   const headerFmt = response.headers.get('X-Book-Format');
   if (headerFmt) resolvedFormat = headerFmt;
+  const headerQuality = response.headers.get('X-Book-Quality');
+  if (headerQuality === 'original' || headerQuality === 'scan' || headerQuality === 'ocr') {
+    resolvedQuality = headerQuality;
+  }
 
   if (!response.ok) {
     let msg = 'تعذر تحميل الكتاب من المصدر حالياً. جرّب كتاباً أو نسخة أخرى.';
@@ -544,18 +680,18 @@ async function fetchWebPayload(
     if (buffer.byteLength < 200) {
       throw new Error('ملف الكتاب المحمّل فارغ أو تالف.');
     }
-    return {format: resolvedFormat, buffer};
+    return {format: resolvedFormat, quality: resolvedQuality, buffer};
   }
 
   const text = await response.text();
-  return {format: resolvedFormat, text};
+  return {format: resolvedFormat, quality: resolvedQuality, text};
 }
 
 async function parsePayloadToBook(
   payload: FetchedBookPayload,
   result: OnlineBookResult,
   shelf: string,
-): Promise<{book: Book; content: BookContent}> {
+): Promise<{book: Book; content: BookContent; hasBrokenPdfFont?: boolean}> {
   if (payload.format === 'epub' && payload.buffer) {
     const parsed = await parseEpubBuffer(payload.buffer, {
       title: result.title,
@@ -640,23 +776,104 @@ async function parsePayloadToBook(
   };
 }
 
+function extractSampleForQualityCheck(content: BookContent): string {
+  if (content.kind !== 'chapters' || !content.chapters) return '';
+  return content.chapters
+    .slice(0, 4)
+    .flatMap((c) => c.paragraphs.slice(0, 8))
+    .join(' ');
+}
+
 export async function downloadOnlineBook(
   result: OnlineBookResult,
   shelf = 'أدب وروايات',
-): Promise<{book: Book; content: BookContent}> {
+  siblingResults: OnlineBookResult[] = [],
+): Promise<{book: Book; content: BookContent; quality: BookCopyQuality}> {
   const fetcher = Capacitor.isNativePlatform() ? fetchNativePayload : fetchWebPayload;
   try {
     const payload = await fetcher(result);
-    return await parsePayloadToBook(payload, result, shelf);
+    const parsed = await parsePayloadToBook(payload, result, shelf);
+
+    // Guard 1: If an Archive.org EPUB/TXT turns out to have garbled Arabic OCR text,
+    // automatically switch to the clean original PDF copy so the reader never sees broken words!
+    if (
+      result.archiveId &&
+      payload.format !== 'pdf' &&
+      parsed.book.language === 'ar' &&
+      isGarbledArabicOcr(extractSampleForQualityCheck(parsed.content))
+    ) {
+      try {
+        const pdfPayload = await fetcher(result, 'pdf');
+        if (pdfPayload.format === 'pdf') {
+          const cleanPdf = await parsePayloadToBook(pdfPayload, result, shelf);
+          return {
+            book: cleanPdf.book,
+            content: cleanPdf.content,
+            quality: cleanPdf.hasBrokenPdfFont ? 'broken_font' : pdfPayload.quality,
+          };
+        }
+      } catch {
+        // Keep parsed book below and flag as OCR quality
+      }
+      return {book: parsed.book, content: parsed.content, quality: 'ocr'};
+    }
+
+    // Guard 2: If an Archive.org Arabic PDF has a corrupted Calibre/iText source font (broken kashida
+    // gaps or stray Ⱦ/Ɂ glyphs), automatically search sibling results for a clean edition ("نسخة سليمة")
+    // and silently upgrade to the clean file!
+    if (parsed.hasBrokenPdfFont && result.archiveId && siblingResults.length > 0) {
+      const cleanLabelRe = /(نسخة\s*(?:سليمة|أصلية|منسقة|مدققة|منقحة|مصححة|واضحة)|هنداوي)/i;
+      const baseTitle = normalizeSearchText(result.title);
+      const siblings = siblingResults
+        .filter((s) => {
+          if (s.id === result.id || !s.archiveId) return false;
+          const rel = computeFuzzyRelevance(baseTitle, s.title);
+          return rel >= 55;
+        })
+        .sort((a, b) => {
+          const aClean = cleanLabelRe.test(a.title) ? 1 : 0;
+          const bClean = cleanLabelRe.test(b.title) ? 1 : 0;
+          return bClean - aClean;
+        })
+        .slice(0, 2);
+
+      for (const alt of siblings) {
+        try {
+          const altPayload = await fetcher(alt, 'pdf');
+          const altParsed = await parsePayloadToBook(altPayload, alt, shelf);
+          if (!altParsed.hasBrokenPdfFont) {
+            return {
+              book: altParsed.book,
+              content: altParsed.content,
+              quality: 'upgraded',
+            };
+          }
+        } catch {
+          // try next clean sibling
+        }
+      }
+
+      return {book: parsed.book, content: parsed.content, quality: 'broken_font'};
+    }
+
+    return {
+      book: parsed.book,
+      content: parsed.content,
+      quality: parsed.hasBrokenPdfFont ? 'broken_font' : payload.quality,
+    };
   } catch (primaryErr) {
-    // Automatic fallback across formats for Archive.org items if EPUB or primary file fails
+    // Automatic fallback across formats for Archive.org items if primary file fails
     if (result.archiveId) {
-      const fallbacks: Array<'pdf' | 'txt'> =
-        result.downloadFormat === 'pdf' ? ['txt'] : ['pdf', 'txt'];
+      const fallbacks: Array<'pdf' | 'epub' | 'txt'> = ['pdf', 'epub', 'txt'];
       for (const fmt of fallbacks) {
         try {
           const retryPayload = await fetcher(result, fmt);
-          return await parsePayloadToBook(retryPayload, result, shelf);
+          const parsed = await parsePayloadToBook(retryPayload, result, shelf);
+          return {
+            book: parsed.book,
+            content: parsed.content,
+            quality: parsed.hasBrokenPdfFont ? 'broken_font' : retryPayload.quality,
+          };
         } catch {
           // continue to next format
         }

@@ -30,8 +30,10 @@ export function BookCoverArt({
 
   return (
     <div
-      className={`relative aspect-[3/4] overflow-hidden rounded-sm select-none ${
-        isArabic ? 'book-cover-3d-rtl' : 'book-cover-3d'
+      className={`relative aspect-[3/4] overflow-hidden select-none ${
+        isArabic
+          ? 'book-cover-3d-rtl rounded-l-[5px] rounded-r-[2px]'
+          : 'book-cover-3d rounded-r-[5px] rounded-l-[2px]'
       } ${className}`}
       style={{backgroundColor: accent}}
     >
@@ -49,29 +51,38 @@ export function BookCoverArt({
         <div
           className="relative flex h-full w-full flex-col justify-between p-3.5 text-[#F6EFE2]"
           style={{
-            background: `linear-gradient(155deg, ${accent} 0%, #1C1410 100%)`,
+            background: `linear-gradient(155deg, ${accent} 0%, #1B130F 100%)`,
           }}
         >
-          {/* Classical embossed archival inner border */}
-          <div className="pointer-events-none absolute inset-2 border border-[#E5C99B]/35 rounded-[2px]" />
-          <div className="pointer-events-none absolute inset-[11px] border border-[#E5C99B]/15 rounded-[1px]" />
+          {/* Classical embossed archival double border */}
+          <div className="pointer-events-none absolute inset-2 border border-[#E7CCA0]/35 rounded-[2px]" />
+          <div className="pointer-events-none absolute inset-[11px] border border-[#E7CCA0]/15 rounded-[1px]" />
 
-          <div className="relative z-10 mt-2 text-center">
+          {/* Subtle archival warm paper light from top corner */}
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/10 via-transparent to-black/25" />
+
+          <div className="relative z-10 mt-2.5 text-center px-1">
             <p
               dir={isArabic ? 'rtl' : 'ltr'}
               className={`${
-                isArabic ? 'font-arabic-book text-sm leading-snug' : 'font-english-book text-xs leading-snug'
-              } font-bold text-[#F9F2E4] line-clamp-4`}
+                isArabic
+                  ? 'font-arabic-book text-sm sm:text-[15px] leading-snug'
+                  : 'font-english-book text-xs sm:text-[13px] leading-snug'
+              } font-bold text-[#FAF3E6] line-clamp-4 drop-shadow-xs`}
             >
               {title}
             </p>
           </div>
 
-          <div className="relative z-10 mb-1.5 text-center">
-            <div className="mx-auto mb-1.5 h-px w-8 bg-[#E5C99B]/50" />
+          <div className="relative z-10 mb-1.5 text-center px-1">
+            <div className="mx-auto mb-2 flex items-center justify-center gap-1.5">
+              <span className="h-px w-4 bg-[#E7CCA0]/45" />
+              <span className="h-1 w-1 rotate-45 bg-[#E7CCA0]/70" />
+              <span className="h-px w-4 bg-[#E7CCA0]/45" />
+            </div>
             <p
               dir={isArabic ? 'rtl' : 'ltr'}
-              className="text-[10px] text-[#E5D5BA]/85 line-clamp-1"
+              className="text-[10px] tracking-wide text-[#E9DAC0]/90 line-clamp-1"
             >
               {author}
             </p>
@@ -93,12 +104,20 @@ export function BookCoverArt({
         </div>
       )}
 
-      {/* Physical spine binding crease */}
+      {/* Subtle top hardcover lighting sheen */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-white/14 to-transparent" />
+
+      {/* Physical spine binding crease + indented hinge groove */}
       <div
-        className={`pointer-events-none absolute inset-y-0 w-3 ${
+        className={`pointer-events-none absolute inset-y-0 w-3.5 ${
           isArabic
-            ? 'right-0 bg-gradient-to-l from-black/35 via-white/10 to-transparent'
-            : 'left-0 bg-gradient-to-r from-black/35 via-white/10 to-transparent'
+            ? 'right-0 bg-gradient-to-l from-black/38 via-white/12 to-transparent'
+            : 'left-0 bg-gradient-to-r from-black/38 via-white/12 to-transparent'
+        }`}
+      />
+      <div
+        className={`pointer-events-none absolute inset-y-0 w-px bg-black/25 ${
+          isArabic ? 'right-2.5' : 'left-2.5'
         }`}
       />
 
@@ -106,14 +125,14 @@ export function BookCoverArt({
       {hasBookmark && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute top-0 left-2.5 h-5 w-2.5 bg-[#8F2D2D] shadow-sm"
+          className="pointer-events-none absolute top-0 left-2.5 h-5 w-2.5 bg-[#8E2929] shadow-sm"
           style={{clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%)'}}
         />
       )}
 
       {/* Subtle reading progress hair-line at bottom edge of cover */}
       {typeof progressPercent === 'number' && progressPercent > 0 && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-black/35">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-black/40">
           <div
             className="h-full bg-[#D99B52] transition-all duration-300"
             style={{width: `${Math.min(100, Math.max(4, progressPercent))}%`}}

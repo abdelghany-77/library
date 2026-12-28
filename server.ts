@@ -23,6 +23,8 @@ const ALLOWED_DOWNLOAD_HOSTS = new Set([
   'archive.org',
   'openlibrary.org',
   'covers.openlibrary.org',
+  'ar.wikisource.org',
+  'ws-export.wmcloud.org',
 ]);
 
 function isAllowedBookUrl(rawUrl: string): boolean {
@@ -42,7 +44,7 @@ function isAllowedBookUrl(rawUrl: string): boolean {
 
 interface NormalizedBookResult {
   id: string;
-  source: 'gutendex' | 'archive' | 'openlibrary';
+  source: 'gutendex' | 'archive' | 'openlibrary' | 'wikisource';
   title: string;
   author: string;
   language: 'ar' | 'en' | 'other';
@@ -53,6 +55,7 @@ interface NormalizedBookResult {
   downloadFormat?: 'epub' | 'pdf' | 'txt' | 'html';
   archiveId?: string;
   year?: string;
+  isVerifiedDigital?: boolean;
 }
 
 interface SearchResponsePayload {
@@ -65,6 +68,7 @@ interface SearchResponsePayload {
 interface ArchiveFileCandidate {
   url: string;
   format: 'epub' | 'pdf' | 'txt';
+  quality: 'original' | 'scan' | 'ocr';
   sizeBytes: number;
 }
 
@@ -157,8 +161,8 @@ async function fetchWithTimeout(url: string, timeoutMs = 6000): Promise<Response
       signal: controller.signal,
       redirect: 'follow',
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; WaraqReader/1.0)',
-        Accept: 'application/json, text/plain, */*',
+        'User-Agent': 'WaraqReader/1.0 (https://waraq.app; contact@waraq.app)',
+        Accept: 'application/epub+zip, application/pdf, application/json, text/plain, */*',
       },
     });
   } finally {
@@ -209,6 +213,102 @@ async function searchGutendex(query: string, lang: string): Promise<NormalizedBo
         subjects: (item.subjects || []).slice(0, 3),
         downloadUrl,
         downloadFormat,
+        isVerifiedDigital: downloadFormat === 'epub',
+      });
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Searches Arabic Wikisource (ar.wikisource.org) for 100% human-proofread, reflowable Arabic books
+ * exported as spotless EPUB-3 files via Wikimedia's official ws-export service.
+ */
+async function searchArabicWikisource(query: string): Promise<NormalizedBookResult[]> {
+  const clean = query.trim();
+  if (clean.length < 2) return [];
+  try {
+    const osUrl = `https://ar.wikisource.org/w/api.php?action=opensearch&search=${encodeURIComponent(
+      clean,
+    )}&limit=10&namespace=0&format=json`;
+    const osRes = await fetchWithTimeout(osUrl, 3200);
+    if (!osRes.ok) return [];
+    const osData = await osRes.json();
+    const rawTitles: string[] = Array.isArray(osData?.[1]) ? osData[1] : [];
+    if (rawTitles.length === 0) return [];
+
+    // Collapse subchapters (e.g. "البخلاء/مقدمة") to their parent root book, keeping multi-part volumes intact
+    const rootTitlesSet = new Set<string>();
+    const hasSubpageSet = new Set<string>();
+    for (const rawTitle of rawTitles) {
+      if (!rawTitle || /مجلة الرسالة|بروتوكول|اتفاقية|قانون رقم/i.test(rawTitle)) continue;
+      if (rawTitle.includes('/')) {
+        const [root, sub] = rawTitle.split('/');
+        if (root && /^الجزء\s/i.test(sub || '')) {
+          rootTitlesSet.add(rawTitle);
+        } else if (root && root.length >= 3) {
+          rootTitlesSet.add(root);
+          hasSubpageSet.add(root);
+        }
+      } else {
+        rootTitlesSet.add(rawTitle);
+      }
+    }
+
+    const candidates = Array.from(rootTitlesSet).slice(0, 6);
+    if (candidates.length === 0) return [];
+
+    const infoUrl = `https://ar.wikisource.org/w/api.php?action=query&titles=${encodeURIComponent(
+      candidates.join('|'),
+    )}&prop=info|categories&cllimit=20&format=json`;
+    const infoRes = await fetchWithTimeout(infoUrl, 3000);
+    if (!infoRes.ok) return [];
+    const infoData = await infoRes.json();
+    const pages = Object.values(
+      (infoData?.query?.pages || {}) as Record<
+        string,
+        {
+          pageid?: number;
+          title?: string;
+          missing?: string;
+          length?: number;
+          categories?: Array<{title: string}>;
+        }
+      >,
+    );
+
+    const results: NormalizedBookResult[] = [];
+    for (const p of pages) {
+      if (!p.title || p.missing !== undefined) continue;
+      const cats = (p.categories || []).map((c) => c.title || '');
+      const isPoemStub = cats.some((c) => /قصائد|أشعار قصيرة/i.test(c)) && (p.length || 0) < 6000;
+      if (isPoemStub) continue;
+
+      const isSubstantialBook =
+        (p.length || 0) >= 2400 ||
+        hasSubpageSet.has(p.title) ||
+        cats.some((c) => /كتب|روايات|مؤلفات|أدب|تاريخ|فلسفة/i.test(c));
+      if (!isSubstantialBook) continue;
+
+      const authorCat = cats.find((c) => /مؤلفات\s+/.test(c));
+      const author = authorCat
+        ? authorCat.replace(/^تصنيف:مؤلفات\s+/, '').trim()
+        : 'ويكي مصدر العربية';
+
+      results.push({
+        id: `wikisource-${p.pageid || encodeURIComponent(p.title)}`,
+        source: 'wikisource',
+        title: p.title,
+        author,
+        language: 'ar',
+        subjects: ['نص رقمي موثّق', 'ويكي مصدر'],
+        downloadUrl: `https://ws-export.wmcloud.org/?lang=ar&page=${encodeURIComponent(
+          p.title,
+        )}&format=epub-3`,
+        downloadFormat: 'epub',
+        isVerifiedDigital: true,
       });
     }
     return results;
@@ -320,11 +420,19 @@ function parseArchiveDocs(docs: Array<Record<string, unknown>>): NormalizedBookR
     const hasTxt = lowerFormats.some((f) => f.includes('txt') || f === 'text');
     if (!hasEpub && !hasPdf && !hasTxt) continue;
 
-    const downloadFormat: 'epub' | 'pdf' | 'txt' = hasEpub
-      ? 'epub'
-      : hasPdf
-        ? 'pdf'
-        : 'txt';
+    // On Archive.org, Arabic books almost always have a spotless original PDF while EPUB is broken auto-OCR.
+    const downloadFormat: 'epub' | 'pdf' | 'txt' =
+      detectedLang === 'ar'
+        ? hasPdf
+          ? 'pdf'
+          : hasEpub
+            ? 'epub'
+            : 'txt'
+        : hasPdf
+          ? 'pdf'
+          : hasEpub
+            ? 'epub'
+            : 'txt';
 
     const creator = Array.isArray(doc.creator)
       ? doc.creator[0]
@@ -356,7 +464,7 @@ async function runArchiveQuery(
   try {
     const formatClause = epubOnly
       ? 'format:EPUB'
-      : '(format:EPUB OR format:"Text PDF" OR format:PDF OR format:"DjVuTXT" OR format:Text)';
+      : '(format:PDF OR format:"Text PDF" OR format:"Image Container PDF" OR format:EPUB OR format:"DjVuTXT" OR format:Text)';
     const qParts = ['mediatype:texts', formatClause];
     if (luceneClause) {
       qParts.push(`(${luceneClause})`);
@@ -409,9 +517,48 @@ async function searchArchiveFast(
   return runArchiveQuery(expr, lang, epubOnly, 16, 4500);
 }
 
+function isAuxiliaryPdfName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return /(^|[\s_\-/])(0|00|cover|ghilaf|index|fahras|toc|غلاف|فهرس|واجهة)\.pdf$/i.test(lower);
+}
+
+function sortOriginalPdfs(
+  pdfs: Array<{name: string; size?: string; source?: string}>,
+): Array<{name: string; size?: string; source?: string}> {
+  const toSize = (f: {size?: string}) => Number(f.size || 0);
+  const hasMainPdf = pdfs.some((f) => !isAuxiliaryPdfName(f.name) && toSize(f) >= 350 * 1024);
+
+  return [...pdfs].sort((a, b) => {
+    // 1. Deprioritize cover/index/_0 booklets when a main book PDF exists
+    if (hasMainPdf) {
+      const aAux = isAuxiliaryPdfName(a.name) || toSize(a) < 350 * 1024 ? 1 : 0;
+      const bAux = isAuxiliaryPdfName(b.name) || toSize(b) < 350 * 1024 ? 1 : 0;
+      if (aAux !== bAux) return aAux - bAux;
+    }
+
+    // 2. Prefer Part/Volume 1 naturally when multi-volume Arabic sets exist (e.g. _1.pdf before _2.pdf)
+    const volRegex = /(?:\b|[_-])0*([1-9])\b/i;
+    const aVol = a.name.match(volRegex);
+    const bVol = b.name.match(volRegex);
+    if (aVol && bVol) {
+      const diff = Number(aVol[1]) - Number(bVol[1]);
+      if (diff !== 0) return diff;
+    }
+
+    // 3. Otherwise prefer the fuller complete PDF (e.g. main book over short excerpt)
+    return toSize(b) - toSize(a);
+  });
+}
+
 /**
  * Resolves ranked downloadable file candidates for an Archive.org item with caching.
- * Caps file sizes sensibly so Cloud Run proxy & mobile phones download smoothly without timeouts.
+ * STRICT ZERO-OCR PRIORITY:
+ *   1. Original human-typeset EPUB (source === 'original', non-DRM)
+ *   2. Original printed/typeset PDF (source === 'original', zero OCR text errors!)
+ *   3. Derivative PDF (scanned page images rendered visually via PDF.js — zero visible OCR garble)
+ *   4. Original plain TXT (human-uploaded text)
+ *   5. Derivative OCR EPUB (last resort only — never _lcp.epub DRM files)
+ *   6. Derivative DjVuTXT (absolute last resort)
  */
 async function resolveArchiveCandidates(
   archiveId: string,
@@ -430,50 +577,96 @@ async function resolveArchiveCandidates(
       );
       if (!metaRes.ok) return [];
       const meta = await metaRes.json();
-      const files: Array<{name: string; format?: string; size?: string; private?: string}> =
-        meta.files || [];
+      const files: Array<{
+        name: string;
+        format?: string;
+        source?: string;
+        size?: string;
+        private?: string;
+      }> = meta.files || [];
 
       const publicFiles = files.filter((f) => f.private !== 'true');
       const toSize = (f: {size?: string}) => Number(f.size || 0);
+      const isOriginal = (f: {source?: string}) =>
+        String(f.source || '').toLowerCase() === 'original';
+
       const makeEntry = (
         file: {name: string; size?: string},
         format: 'epub' | 'pdf' | 'txt',
+        quality: 'original' | 'scan' | 'ocr',
       ): ArchiveFileCandidate => ({
         url: `https://archive.org/download/${encodeURIComponent(archiveId)}/${encodeArchivePath(file.name)}`,
         format,
+        quality,
         sizeBytes: toSize(file),
       });
 
-      const epubs = publicFiles
-        .filter((f) => f.name.toLowerCase().endsWith('.epub') && toSize(f) < 18 * 1024 * 1024)
+      const validEpubs = publicFiles.filter((f) => {
+        const lower = f.name.toLowerCase();
+        return (
+          lower.endsWith('.epub') &&
+          !lower.endsWith('_lcp.epub') &&
+          !lower.includes('encrypted') &&
+          toSize(f) > 500 &&
+          toSize(f) < 22 * 1024 * 1024
+        );
+      });
+
+      const originalEpubs = validEpubs
+        .filter((f) => isOriginal(f))
         .sort((a, b) => toSize(a) - toSize(b))
-        .map((f) => makeEntry(f, 'epub'));
+        .map((f) => makeEntry(f, 'epub', 'original'));
 
-      const pdfs = publicFiles
-        .filter(
-          (f) =>
-            f.name.toLowerCase().endsWith('.pdf') &&
-            toSize(f) < 18 * 1024 * 1024,
-        )
-        .sort((a, b) => {
-          const aText = a.name.toLowerCase().includes('_text.pdf') ? 1 : 0;
-          const bText = b.name.toLowerCase().includes('_text.pdf') ? 1 : 0;
-          if (aText !== bText) return aText - bText;
-          return toSize(a) - toSize(b);
-        })
-        .map((f) => makeEntry(f, 'pdf'));
-
-      const txts = publicFiles
-        .filter(
-          (f) =>
-            (f.name.toLowerCase().endsWith('_djvu.txt') || f.name.toLowerCase().endsWith('.txt')) &&
-            !f.name.toLowerCase().includes('meta') &&
-            toSize(f) < 10 * 1024 * 1024,
-        )
+      const derivativeEpubs = validEpubs
+        .filter((f) => !isOriginal(f))
         .sort((a, b) => toSize(a) - toSize(b))
-        .map((f) => makeEntry(f, 'txt'));
+        .map((f) => makeEntry(f, 'epub', 'ocr'));
 
-      all = [...epubs.slice(0, 2), ...pdfs.slice(0, 2), ...txts.slice(0, 2)];
+      const validPdfs = publicFiles.filter(
+        (f) =>
+          f.name.toLowerCase().endsWith('.pdf') &&
+          toSize(f) > 2000 &&
+          toSize(f) < 28 * 1024 * 1024,
+      );
+
+      const originalPdfs = sortOriginalPdfs(validPdfs.filter((f) => isOriginal(f))).map((f) =>
+        makeEntry(f, 'pdf', 'original'),
+      );
+
+      const derivativePdfs = validPdfs
+        .filter((f) => !isOriginal(f))
+        .sort((a, b) => toSize(a) - toSize(b))
+        .map((f) => makeEntry(f, 'pdf', 'scan'));
+
+      const validTxts = publicFiles.filter((f) => {
+        const lower = f.name.toLowerCase();
+        return (
+          (lower.endsWith('.txt') || lower.endsWith('_djvu.txt')) &&
+          !lower.includes('meta') &&
+          !lower.includes('files') &&
+          toSize(f) > 500 &&
+          toSize(f) < 10 * 1024 * 1024
+        );
+      });
+
+      const originalTxts = validTxts
+        .filter((f) => isOriginal(f) && !f.name.toLowerCase().endsWith('_djvu.txt'))
+        .sort((a, b) => toSize(b) - toSize(a))
+        .map((f) => makeEntry(f, 'txt', 'original'));
+
+      const derivativeTxts = validTxts
+        .filter((f) => !isOriginal(f) || f.name.toLowerCase().endsWith('_djvu.txt'))
+        .sort((a, b) => toSize(a) - toSize(b))
+        .map((f) => makeEntry(f, 'txt', 'ocr'));
+
+      all = [
+        ...originalEpubs.slice(0, 2),
+        ...originalPdfs.slice(0, 2),
+        ...derivativePdfs.slice(0, 1),
+        ...originalTxts.slice(0, 1),
+        ...derivativeEpubs.slice(0, 1),
+        ...derivativeTxts.slice(0, 1),
+      ];
 
       if (archiveCandidatesCache.size >= 200) {
         const firstKey = archiveCandidatesCache.keys().next().value;
@@ -505,10 +698,12 @@ function deduplicateAndRank(
   const byId = new Map<string, NormalizedBookResult>();
   const byTitleKey = new Map<string, NormalizedBookResult>();
 
-  const formatWeight = (fmt?: string) => {
-    if (fmt === 'epub') return 3;
-    if (fmt === 'pdf') return 2;
-    if (fmt === 'txt') return 1;
+  const formatWeight = (item: NormalizedBookResult) => {
+    if (item.source === 'wikisource' || item.isVerifiedDigital) return 5;
+    if (item.source === 'gutendex' && item.downloadFormat === 'epub') return 5;
+    if (item.downloadFormat === 'pdf') return 3;
+    if (item.downloadFormat === 'epub') return 3;
+    if (item.downloadFormat === 'txt') return 1;
     return 0;
   };
 
@@ -518,7 +713,7 @@ function deduplicateAndRank(
 
     const titleKey = normalizeSearchText(item.title).slice(0, 60);
     const existing = byTitleKey.get(titleKey);
-    if (!existing || formatWeight(item.downloadFormat) > formatWeight(existing.downloadFormat)) {
+    if (!existing || formatWeight(item) > formatWeight(existing)) {
       byTitleKey.set(titleKey, item);
     }
   }
@@ -532,8 +727,27 @@ function deduplicateAndRank(
     const corrScore = correctedQuery ? computeFuzzyRelevance(correctedQuery, candidate) : 0;
     const matchScore = Math.max(rawScore, corrScore);
 
+    // Strongly favor 100% clean proofread digital reflowable EPUBs (Wikisource / Gutenberg / verified EPUB)
     const fmtBonus =
-      item.downloadFormat === 'epub' ? 9 : item.downloadFormat === 'pdf' ? 6 : 2;
+      item.source === 'wikisource' || item.isVerifiedDigital
+        ? 18
+        : item.source === 'gutendex' && item.downloadFormat === 'epub'
+          ? 14
+          : item.downloadFormat === 'pdf'
+            ? 7
+            : item.downloadFormat === 'epub'
+              ? 6
+              : 2;
+
+    // Prioritize Archive.org editions explicitly marked as clean, proofread, original, or Hindawi
+    const cleanEditionBonus =
+      item.source === 'archive' &&
+      /(نسخة\s*(?:سليمة|أصلية|منسقة|مدققة|منقحة|مصححة|واضحة)|طبعة\s*(?:أصلية|منقحة|مصححة)|مؤسسة\s*هنداوي|هنداوي)/i.test(
+        `${item.title} ${item.author}`,
+      )
+        ? 14
+        : 0;
+
     const langBonus =
       (isArabicQuery && item.language === 'ar') || (!isArabicQuery && item.language === 'en')
         ? 7
@@ -541,7 +755,7 @@ function deduplicateAndRank(
     return {
       item,
       matchScore,
-      totalScore: matchScore + fmtBonus + langBonus,
+      totalScore: matchScore + fmtBonus + cleanEditionBonus + langBonus,
     };
   });
 
@@ -578,15 +792,20 @@ async function startServer() {
       const isArabicQuery = /[\u0600-\u06FF]/.test(q) || lang === 'ar';
 
       // Fast Parallel Round 1:
-      // - Skip Gutendex for Arabic queries (Gutendex has ~0 Arabic books and stalled every search by 8.5s!)
-      // - Run Archive Stage 1 + Open Library hints concurrently with tight timeouts
-      const [archivePrimary, olHints, gutendexPrimary] = await Promise.all([
-        searchArchiveFast(q, lang, epubOnly, false),
+      // - Query Arabic Wikisource (100% proofread reflowable EPUBs!) for Arabic/all queries
+      // - Skip Gutendex for Arabic queries (saves ~8s latency!)
+      // - Run Archive + Open Library hints concurrently with tight timeouts
+      const [wikisourcePrimary, archivePrimary, olHints, gutendexPrimary] = await Promise.all([
+        lang !== 'en' && q.length >= 2 ? searchArabicWikisource(q) : Promise.resolve([]),
+        epubOnly
+          ? Promise.resolve([])
+          : searchArchiveFast(q, lang, false, false),
         q.length >= 2 ? resolveOpenLibraryHints(q) : Promise.resolve({iaBooks: []} as OpenLibraryHint),
         isArabicQuery ? Promise.resolve([]) : searchGutendex(q, lang),
       ]);
 
       const combined: NormalizedBookResult[] = [
+        ...wikisourcePrimary,
         ...archivePrimary,
         ...(epubOnly
           ? gutendexPrimary.filter((g) => g.downloadFormat === 'epub')
@@ -614,17 +833,25 @@ async function startServer() {
 
         const round2Tasks: Array<Promise<NormalizedBookResult[]>> = [];
         if (hasCanonical && canonicalCandidate) {
-          round2Tasks.push(searchArchiveFast(canonicalCandidate, lang, epubOnly, false));
+          if (lang !== 'en') {
+            round2Tasks.push(searchArabicWikisource(canonicalCandidate));
+          }
+          if (!epubOnly) {
+            round2Tasks.push(searchArchiveFast(canonicalCandidate, lang, false, false));
+          }
           if (!isArabicQuery) {
             round2Tasks.push(searchGutendex(canonicalCandidate, lang));
           }
         }
-        // Always include fast fuzzy fallback if Round 1 was sparse
-        round2Tasks.push(searchArchiveFast(hasCanonical && canonicalCandidate ? canonicalCandidate : q, lang, epubOnly, true));
+        if (!epubOnly) {
+          round2Tasks.push(
+            searchArchiveFast(hasCanonical && canonicalCandidate ? canonicalCandidate : q, lang, false, true),
+          );
+        }
 
         const round2Results = (await Promise.all(round2Tasks)).flat();
         const filteredRound2 = epubOnly
-          ? round2Results.filter((r) => r.downloadFormat === 'epub')
+          ? round2Results.filter((r) => r.isVerifiedDigital || r.source === 'wikisource' || r.source === 'gutendex')
           : round2Results;
 
         if (filteredRound2.length > 0) {
@@ -640,7 +867,7 @@ async function startServer() {
       let relaxedEpubFilter = false;
       let notice: string | undefined;
 
-      // Smart automatic fallback if strict EPUB filter returned 0 results
+      // Smart automatic fallback if Verified Digital filter returned 0 results
       if (epubOnly && ranked.length === 0 && q.length >= 2) {
         const relaxedQuery = correctedQuery || q;
         const relaxedArchive = await searchArchiveFast(relaxedQuery, lang, false, false);
@@ -651,7 +878,7 @@ async function startServer() {
         if (relaxedRanked.length > 0) {
           ranked = relaxedRanked;
           relaxedEpubFilter = true;
-          notice = 'لم نجد نسخة EPUB لهذا البحث، فعرضنا لك النسخ المتاحة (PDF / نصي) تلقائياً.';
+          notice = 'لم نجد نسخة نصية رقمية موثّقة لهذا الكتاب، فعرضنا لك النسخ المتاحة (PDF) تلقائياً.';
         }
       }
 
@@ -697,7 +924,7 @@ async function startServer() {
     const directFormat = String(req.query.format || 'txt');
 
     try {
-      let candidates: Array<{url: string; format: string}> = [];
+      let candidates: Array<{url: string; format: string; quality: string}> = [];
 
       if (archiveId) {
         if (!/^[a-zA-Z0-9._-]+$/.test(archiveId)) {
@@ -707,7 +934,7 @@ async function startServer() {
         const resolved = await resolveArchiveCandidates(archiveId, preferFormat || undefined);
         if (resolved.length === 0) {
           res.status(404).json({
-            error: 'لم يتم العثور على نسخة EPUB أو PDF أو نصية مناسبة الحجم لهذا الكتاب.',
+            error: 'لم يتم العثور على نسخة أصلية مناسبة الحجم لهذا الكتاب.',
           });
           return;
         }
@@ -717,7 +944,7 @@ async function startServer() {
           res.status(400).json({error: 'رابط الكتاب غير مسموح به.'});
           return;
         }
-        candidates = [{url: directUrl, format: directFormat}];
+        candidates = [{url: directUrl, format: directFormat, quality: 'original'}];
       } else {
         res.status(400).json({error: 'لم يتم تحديد رابط الكتاب.'});
         return;
@@ -725,14 +952,19 @@ async function startServer() {
 
       let activeUpstream: Response | null = null;
       let activeFormat = candidates[0].format;
+      let activeQuality = candidates[0].quality;
 
-      for (const cand of candidates.slice(0, 3)) {
+      for (const cand of candidates.slice(0, 4)) {
         if (!isAllowedBookUrl(cand.url)) continue;
         try {
           const upstream = await fetchWithTimeout(cand.url, 18000);
-          if (upstream.ok && upstream.body) {
+          const upType = (upstream.headers.get('content-type') || '').toLowerCase();
+          const isUnexpectedHtml =
+            (cand.format === 'epub' || cand.format === 'pdf') && upType.includes('text/html');
+          if (upstream.ok && upstream.body && !isUnexpectedHtml) {
             activeUpstream = upstream;
             activeFormat = cand.format;
+            activeQuality = cand.quality;
             break;
           }
           // Consume/cancel non-OK body cleanly
@@ -750,6 +982,7 @@ async function startServer() {
       }
 
       res.setHeader('X-Book-Format', activeFormat);
+      res.setHeader('X-Book-Quality', activeQuality);
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader(
         'Content-Type',

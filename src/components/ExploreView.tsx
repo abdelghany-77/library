@@ -2,12 +2,14 @@ import {useEffect, useRef, useState} from 'react';
 import {
   BookOpen,
   Check,
+  CheckCircle2,
   Download,
   FileText,
   Info,
   Loader2,
   Search,
   Upload,
+  X,
 } from 'lucide-react';
 import type {Book, OnlineBookResult} from '../types/book';
 import {
@@ -29,11 +31,12 @@ interface ExploreViewProps {
 }
 
 const SUGGESTED_QUERIES = [
-  {label: 'في قلبي أنثى عبرية', lang: 'ar' as const},
+  {label: 'البخلاء', lang: 'ar' as const},
+  {label: 'كليلة ودمنة', lang: 'ar' as const},
+  {label: 'النظرات', lang: 'ar' as const},
+  {label: 'طوق الحمامة', lang: 'ar' as const},
+  {label: 'رسالة الغفران', lang: 'ar' as const},
   {label: 'ألف ليلة وليلة', lang: 'ar' as const},
-  {label: 'ابن خلدون', lang: 'ar' as const},
-  {label: 'جبران خليل جبران', lang: 'ar' as const},
-  {label: 'الجاحظ', lang: 'ar' as const},
   {label: 'Dostoevsky', lang: 'en' as const},
   {label: 'Jane Austen', lang: 'en' as const},
 ];
@@ -52,7 +55,7 @@ export function ExploreView({
 }: ExploreViewProps) {
   const [query, setQuery] = useState('');
   const [langFilter, setLangFilter] = useState<'all' | 'ar' | 'en'>('all');
-  const [epubOnly, setEpubOnly] = useState(false);
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [targetShelf, setTargetShelf] = useState(shelves[0] || 'أدب وروايات');
   const [results, setResults] = useState<OnlineBookResult[]>(() => INSTANT_CURATED_BOOKS);
@@ -62,6 +65,7 @@ export function ExploreView({
   const [correctedQuery, setCorrectedQuery] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [importingFile, setImportingFile] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
@@ -72,10 +76,21 @@ export function ExploreView({
     };
   }, []);
 
+  const resetToCurated = (lang: 'all' | 'ar' | 'en' = langFilter) => {
+    searchAbortRef.current?.abort();
+    setQuery('');
+    setHasSearched(false);
+    setLoading(false);
+    setSearchError(null);
+    setSearchNotice(null);
+    setCorrectedQuery(null);
+    setResults(filterCurated(lang));
+  };
+
   const runSearch = async (
     searchText: string,
     lang: 'all' | 'ar' | 'en',
-    onlyCleanEpub: boolean,
+    onlyVerifiedDigital: boolean,
   ) => {
     searchAbortRef.current?.abort();
     const trimmed = searchText.trim();
@@ -99,7 +114,12 @@ export function ExploreView({
     setCorrectedQuery(null);
 
     try {
-      const response = await searchOnlineBooks(trimmed, lang, onlyCleanEpub, controller.signal);
+      const response = await searchOnlineBooks(
+        trimmed,
+        lang,
+        onlyVerifiedDigital,
+        controller.signal,
+      );
       if (controller.signal.aborted) return;
       setResults(response.results);
       if (response.correctedQuery) {
@@ -125,18 +145,32 @@ export function ExploreView({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    void runSearch(query, langFilter, epubOnly);
+    void runSearch(query, langFilter, verifiedOnly);
   };
 
   const handleDownload = async (item: OnlineBookResult) => {
     setDownloadingId(item.id);
     setActionError(null);
     try {
-      const {book, content} = await downloadOnlineBook(item, targetShelf);
+      const {book, content, quality} = await downloadOnlineBook(item, targetShelf, results);
       await saveBook(book, content);
       onBookImported(book, false);
-      setToastMsg(`تم حفظ «${book.title}» في مكتبتك للقراءة بدون إنترنت.`);
-      setTimeout(() => setToastMsg(null), 3500);
+      if (quality === 'upgraded') {
+        setToastMsg(
+          `تم استبدال النسخة التالفة تلقائياً وحفظ «${book.title}» بنسخة سليمة خالية من تقطّع الحروف.`,
+        );
+      } else if (quality === 'broken_font') {
+        setToastMsg(
+          `تم حفظ «${book.title}» — تنبيه: ملف PDF الأصلي من المصدر به تقطّع بسيط في بعض الحروف؛ ننصح باختيار نسخة مكتوب عليها «نسخة سليمة» إن وُجدت.`,
+        );
+      } else if (quality === 'ocr') {
+        setToastMsg(
+          `تم حفظ «${book.title}» — تنبيه: لم تتوفر سوى نسخة تحويل آلي لهذا الكتاب وقد تحتوي على أخطاء طباعية.`,
+        );
+      } else {
+        setToastMsg(`تم حفظ «${book.title}» بنسخة أصلية واضحة للقراءة بدون إنترنت.`);
+      }
+      setTimeout(() => setToastMsg(null), 5500);
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : 'تعذر تحميل هذا الكتاب، جرّب نسخة أخرى.',
@@ -162,57 +196,89 @@ export function ExploreView({
   };
 
   return (
-    <div className="space-y-6 pb-6">
-      {/* Header */}
-      <div className="space-y-1">
-        <h1 className="font-arabic-book text-2xl sm:text-3xl font-bold text-[#241C16] dark:text-[#F4ECE0]">
-          ابحث عن كتابك أو استورده
+    <div className="space-y-7 pb-6">
+      {/* Editorial Section Header */}
+      <div className="space-y-1.5">
+        <h1 className="font-arabic-book text-2xl sm:text-3xl font-bold text-[var(--ink-primary)]">
+          استكشاف الكتب واستيرادها
         </h1>
-        <p className="text-sm text-[#6C5D4E] dark:text-[#9E9282]">
-          ابحث بالاسم أو المؤلف حتى لو كانت الكلمة ناقصة أو بها خطأ إملائي — أو أضف ملفاتك مباشرة من هاتفك.
+        <p className="text-sm text-[var(--ink-muted)] max-w-2xl leading-relaxed">
+          نعرض الكتب الرقمية الموثّقة أولاً بنص عربي سليم وتصميم الورق الكلاسيكي، مع إمكانية إضافة ملفاتك الخاصة من الهاتف.
         </p>
       </div>
 
-      {/* Action Feedback Banners (Download / Local Import) */}
+      {/* Inline Feedback Banners */}
       {toastMsg && (
-        <div className="rounded-xl bg-[#2B4B34]/12 dark:bg-[#3A6B49]/25 border border-[#2B4B34]/30 px-4 py-3 text-sm font-medium text-[#1E3B26] dark:text-[#AEE2BC] flex items-center gap-2">
+        <div
+          role="status"
+          aria-live="polite"
+          className="animate-fade-up rounded-2xl bg-[var(--status-verified-soft)] border border-[var(--status-verified)]/30 px-4 py-3 text-sm font-medium text-[var(--status-verified)] flex items-center gap-2.5"
+        >
           <Check className="h-4 w-4 shrink-0" />
           <span>{toastMsg}</span>
         </div>
       )}
 
       {actionError && (
-        <div className="rounded-xl bg-[#8F2D2D]/10 dark:bg-[#8F2D2D]/20 border border-[#8F2D2D]/30 px-4 py-3 text-sm text-[#7A2020] dark:text-[#E89B9B]">
+        <div
+          role="alert"
+          className="animate-fade-up rounded-2xl bg-[var(--status-danger-soft)] border border-[var(--status-danger)]/30 px-4 py-3 text-sm font-medium text-[var(--status-danger)]"
+        >
           {actionError}
         </div>
       )}
 
-      {/* Online Search Bar & Smart Filters (Primary Action First) */}
-      <section className="space-y-3.5">
-        <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2.5">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#8B7B69]" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => {
-                const next = e.target.value;
-                setQuery(next);
-                if (!next.trim() && hasSearched) {
-                  setHasSearched(false);
-                  setSearchError(null);
-                  setSearchNotice(null);
-                  setCorrectedQuery(null);
-                  setResults(filterCurated(langFilter));
-                }
-              }}
-              placeholder="اكتب اسم الكتاب أو المؤلف (مثلاً: في قلبي أنثى عبرية، ابن خلدون، Sherlock)..."
-              className="w-full min-h-[48px] rounded-xl border border-[#CFC0A8] dark:border-[#3A332C] bg-[#FAF6EE] dark:bg-[#1B1815] pr-10 pl-4 text-sm text-[#241C16] dark:text-[#EFE7DA] placeholder:text-[#9A8B7A] focus:outline-none focus:ring-2 focus:ring-[#9A5B25]/40"
-            />
+      {/* Search Stage */}
+      <section aria-label="البحث عن الكتب" className="surface-card rounded-3xl p-4 sm:p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="relative flex-1">
+              <label htmlFor="explore-search-input" className="sr-only">
+                ابحث باسم الكتاب أو المؤلف
+              </label>
+              <Search className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--ink-muted)]" />
+              <input
+                id="explore-search-input"
+                type="search"
+                value={query}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setQuery(next);
+                  if (!next.trim() && hasSearched) {
+                    resetToCurated(langFilter);
+                  }
+                }}
+                placeholder="اكتب اسم الكتاب أو المؤلف (مثلاً: البخلاء، ابن خلدون، Sherlock)..."
+                className="w-full min-h-[48px] rounded-xl border border-[var(--border-strong)] bg-[var(--surface-canvas)] pr-10 pl-10 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] transition-colors"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => resetToCurated(langFilter)}
+                  aria-label="مسح عبارة البحث"
+                  className="absolute left-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg flex items-center justify-center text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="min-h-[48px] px-7 rounded-xl bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-on)] text-sm font-bold transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+            >
+              {loading ? 'جارٍ البحث...' : 'بحث'}
+            </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center rounded-xl bg-[#EDE4D3] dark:bg-[#1E1B18] p-1 border border-[#DDD1BC] dark:border-[#2E2924]">
+          {/* Filter Row: Language Segmented Control + Verified Digital Toggle Switch */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div
+              role="group"
+              aria-label="تصفية حسب اللغة"
+              className="flex items-center rounded-xl bg-[var(--surface-subtle)] p-1 border border-[var(--border-hairline)]"
+            >
               {(
                 [
                   {id: 'all', label: 'الكل'},
@@ -223,14 +289,15 @@ export function ExploreView({
                 <button
                   key={opt.id}
                   type="button"
+                  aria-pressed={langFilter === opt.id}
                   onClick={() => {
                     setLangFilter(opt.id);
-                    void runSearch(query, opt.id, epubOnly);
+                    void runSearch(query, opt.id, verifiedOnly);
                   }}
-                  className={`min-h-[38px] px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                     langFilter === opt.id
-                      ? 'bg-[#F6F0E4] dark:bg-[#312B25] text-[#241C16] dark:text-[#F4ECE0] shadow-xs'
-                      : 'text-[#6C5D4E] dark:text-[#9E9282]'
+                      ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-xs'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
                   {opt.label}
@@ -241,38 +308,37 @@ export function ExploreView({
             <button
               type="button"
               role="switch"
-              aria-checked={epubOnly}
+              aria-checked={verifiedOnly}
               onClick={() => {
-                const next = !epubOnly;
-                setEpubOnly(next);
+                const next = !verifiedOnly;
+                setVerifiedOnly(next);
                 if (query.trim()) {
                   void runSearch(query, langFilter, next);
                 }
               }}
-              className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                epubOnly
-                  ? 'border-[#9A5B25] dark:border-[#C98A4B] bg-[#9A5B25]/12 dark:bg-[#C98A4B]/18 text-[#7C4517] dark:text-[#E7B67E]'
-                  : 'border-[#CFC0A8] dark:border-[#3A332C] bg-[#FAF6EE] dark:bg-[#1B1815] text-[#6C5D4E] dark:text-[#9E9282]'
-              }`}
-              title="حصر النتائج على الكتب الرقمية بصيغة EPUB فقط"
+              className="min-h-[44px] px-3 rounded-xl hover:bg-[var(--surface-subtle)] inline-flex items-center gap-2.5 text-xs font-semibold text-[var(--ink-secondary)] transition-colors cursor-pointer"
+              title="حصر النتائج على الكتب النصية الرقمية الموثّقة بدون نسخ مصوّرة"
             >
-              <Check className={`h-3.5 w-3.5 transition-opacity ${epubOnly ? 'opacity-100' : 'opacity-25'}`} />
-              <span>EPUB فقط</span>
-            </button>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="min-h-[48px] px-6 rounded-xl bg-[#9A5B25] hover:bg-[#824B1D] dark:bg-[#C98A4B] dark:hover:bg-[#B87A3E] text-[#FAF4EA] dark:text-[#141210] text-sm font-bold transition-colors whitespace-nowrap"
-            >
-              بحث
+              <span
+                aria-hidden="true"
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                  verifiedOnly ? 'bg-[var(--status-verified)]' : 'bg-[var(--border-strong)]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
+                    verifiedOnly ? '-translate-x-4.5' : '-translate-x-1'
+                  }`}
+                />
+              </span>
+              <span>نص رقمي موثّق فقط</span>
             </button>
           </div>
         </form>
 
-        {/* Quick Search Chips */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-          <span className="text-xs text-[#7D6D5B] dark:text-[#9E9282] shrink-0">اقتراحات سريعة:</span>
+        {/* Quick Editorial Suggestions */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-2 border-t border-[var(--border-hairline)]">
+          <span className="text-xs font-medium text-[var(--ink-muted)] shrink-0">اقتراحات سريعة:</span>
           {SUGGESTED_QUERIES.map((sq) => (
             <button
               key={sq.label}
@@ -280,9 +346,9 @@ export function ExploreView({
               onClick={() => {
                 setQuery(sq.label);
                 setLangFilter(sq.lang);
-                void runSearch(sq.label, sq.lang, epubOnly);
+                void runSearch(sq.label, sq.lang, verifiedOnly);
               }}
-              className="min-h-[34px] px-3 rounded-lg bg-[#EDE4D3] dark:bg-[#1E1B18] hover:bg-[#E2D5BE] dark:hover:bg-[#2A2520] text-xs text-[#4A3E33] dark:text-[#CFC4B4] whitespace-nowrap shrink-0 transition-colors"
+              className="min-h-[34px] px-3 rounded-lg bg-[var(--surface-subtle)] hover:bg-[var(--surface-hover)] text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
               {sq.label}
             </button>
@@ -290,17 +356,15 @@ export function ExploreView({
         </div>
       </section>
 
-      {/* Search Feedback (Right next to the results where user is looking!) */}
+      {/* Search Feedback */}
       {(correctedQuery || searchNotice) && !loading && (
-        <div className="rounded-xl bg-[#EDE4D3]/80 dark:bg-[#1E1B18] border border-[#DDD1BC] dark:border-[#2E2924] px-4 py-2.5 text-xs text-[#4A3E33] dark:text-[#CFC4B4] flex items-start gap-2">
-          <Info className="h-4 w-4 shrink-0 text-[#9A5B25] dark:text-[#D59656] mt-0.5" />
-          <div className="space-y-0.5">
+        <div className="surface-subtle rounded-2xl px-4 py-3 text-xs text-[var(--ink-secondary)] flex items-start gap-2.5">
+          <Info className="h-4 w-4 shrink-0 text-[var(--accent-primary)] mt-0.5" />
+          <div className="space-y-0.5 leading-relaxed">
             {correctedQuery && (
               <p>
                 تم فهم وتصحيح البحث تلقائياً إلى:{' '}
-                <strong className="font-bold text-[#241C16] dark:text-[#F4ECE0]">
-                  «{correctedQuery}»
-                </strong>
+                <strong className="font-bold text-[var(--ink-primary)]">«{correctedQuery}»</strong>
               </p>
             )}
             {searchNotice && <p>{searchNotice}</p>}
@@ -309,39 +373,53 @@ export function ExploreView({
       )}
 
       {searchError && !loading && (
-        <div className="rounded-xl bg-[#8F2D2D]/10 dark:bg-[#8F2D2D]/20 border border-[#8F2D2D]/30 px-4 py-3 text-sm text-[#7A2020] dark:text-[#E89B9B]">
+        <div
+          role="alert"
+          className="rounded-2xl bg-[var(--status-danger-soft)] border border-[var(--status-danger)]/30 px-4 py-3 text-sm text-[var(--status-danger)]"
+        >
           {searchError}
         </div>
       )}
 
-      {/* Section Title */}
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-bold text-[#4A3E33] dark:text-[#CFC4B4]">
-          {hasSearched ? `نتائج البحث (${results.length})` : 'مختارات جاهزة للتحميل الفوري (EPUB)'}
+      {/* Results Header */}
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-sm font-bold text-[var(--ink-secondary)] tabular-nums">
+          {hasSearched ? `نتائج البحث (${results.length})` : 'مختارات رقمية موثّقة جاهزة للقراءة الفورية'}
         </h2>
         {hasSearched && (
           <button
             type="button"
-            onClick={() => {
-              setQuery('');
-              setHasSearched(false);
-              setSearchError(null);
-              setSearchNotice(null);
-              setCorrectedQuery(null);
-              setResults(filterCurated(langFilter));
-            }}
-            className="text-xs font-medium text-[#9A5B25] dark:text-[#D59656] hover:underline"
+            onClick={() => resetToCurated(langFilter)}
+            className="min-h-[36px] px-2 text-xs font-semibold text-[var(--accent-primary)] hover:underline cursor-pointer"
           >
             العودة للمختارات الفورية
           </button>
         )}
       </div>
 
-      {/* Search Results Grid */}
+      {/* Zero-CLS Skeleton Grid While Loading OR Results Grid */}
       {loading ? (
-        <div className="py-14 flex flex-col items-center justify-center gap-3 text-[#7D6D5B] dark:text-[#9E9282]">
-          <Loader2 className="h-7 w-7 animate-spin text-[#9A5B25] dark:text-[#C98A4B]" />
-          <p className="text-sm">جارٍ البحث الذكي في المكتبات العالمية المفتوحة...</p>
+        <div
+          aria-busy="true"
+          aria-label="جارٍ البحث عن الكتب"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+        >
+          {Array.from({length: 6}).map((_, i) => (
+            <div
+              key={i}
+              className="surface-card flex gap-4 rounded-2xl p-4 animate-pulse"
+            >
+              <div className="w-20 aspect-[3/4] shrink-0 rounded-sm bg-[var(--surface-subtle)]" />
+              <div className="flex-1 flex flex-col justify-between py-0.5">
+                <div className="space-y-2">
+                  <div className="h-4 w-4/5 rounded bg-[var(--surface-subtle)]" />
+                  <div className="h-3 w-3/5 rounded bg-[var(--surface-subtle)]" />
+                  <div className="h-3 w-2/3 rounded bg-[var(--surface-subtle)]" />
+                </div>
+                <div className="h-10 w-full rounded-xl bg-[var(--surface-subtle)]" />
+              </div>
+            </div>
+          ))}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -352,17 +430,33 @@ export function ExploreView({
               existingTitles.has(item.title.toLowerCase().trim());
             const isDownloading = downloadingId === item.id;
             const isAr = item.language === 'ar';
-            const formatLabel =
-              item.downloadFormat === 'epub'
-                ? 'EPUB'
-                : item.downloadFormat === 'pdf'
-                  ? 'PDF'
-                  : 'TXT';
+            const isVerified = item.source === 'wikisource' || Boolean(item.isVerifiedDigital);
+            const isCleanEdition =
+              !isVerified &&
+              item.source === 'archive' &&
+              /(نسخة\s*(?:سليمة|أصلية|منسقة|مدققة|منقحة|مصححة|واضحة)|طبعة\s*(?:أصلية|منقحة|مصححة)|مؤسسة\s*هنداوي|هنداوي)/i.test(
+                `${item.title} ${item.author}`,
+              );
+            const formatLabel = isVerified
+              ? 'نص رقمي موثّق'
+              : isCleanEdition
+                ? 'نسخة سليمة PDF'
+                : item.downloadFormat === 'epub'
+                  ? 'EPUB'
+                  : item.downloadFormat === 'pdf'
+                    ? 'نسخة PDF'
+                    : 'نصي';
+            const sourceLabel =
+              item.source === 'wikisource'
+                ? 'ويكي مصدر'
+                : item.source === 'gutendex'
+                  ? 'Project Gutenberg'
+                  : 'Internet Archive';
 
             return (
-              <div
+              <article
                 key={item.id}
-                className="flex gap-4 rounded-2xl bg-[#FAF6EE] dark:bg-[#1B1815] border border-[#DDD1BC] dark:border-[#2E2924] p-4"
+                className="surface-card-interactive group flex gap-4 rounded-2xl p-4"
               >
                 <div className="w-20 shrink-0">
                   <BookCoverArt
@@ -376,22 +470,33 @@ export function ExploreView({
                 </div>
 
                 <div className="min-w-0 flex-1 flex flex-col justify-between gap-3">
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <h3
                       dir={isAr ? 'rtl' : 'ltr'}
                       className={`${
                         isAr ? 'font-arabic-book text-base' : 'font-english-book text-sm'
-                      } font-bold text-[#241C16] dark:text-[#F4ECE0] line-clamp-2 leading-snug`}
+                      } font-bold text-[var(--ink-primary)] line-clamp-2 leading-snug`}
                     >
                       {item.title}
                     </h3>
-                    <p className="text-xs text-[#6C5D4E] dark:text-[#9E9282] truncate">
-                      {item.author}
-                    </p>
-                    <p className="text-[11px] text-[#8B7B69] dark:text-[#84786A] tabular-nums">
-                      {isAr ? 'العربية' : 'English'} · {formatLabel} ·{' '}
-                      {item.source === 'archive' ? 'Internet Archive' : 'Project Gutenberg'}
-                      {item.year ? ` · ${item.year}` : ''}
+                    <p className="text-xs text-[var(--ink-secondary)] truncate">{item.author}</p>
+                    <p className="text-[11px] text-[var(--ink-muted)] tabular-nums flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                      {isVerified || isCleanEdition ? (
+                        <span className="inline-flex items-center gap-1 font-semibold text-[var(--status-verified)]">
+                          <CheckCircle2 className="h-3 w-3 shrink-0" />
+                          <span>{formatLabel}</span>
+                        </span>
+                      ) : (
+                        <span>{formatLabel}</span>
+                      )}
+                      <span aria-hidden="true">·</span>
+                      <span>{sourceLabel}</span>
+                      {item.year && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{item.year}</span>
+                        </>
+                      )}
                     </p>
                   </div>
 
@@ -399,7 +504,7 @@ export function ExploreView({
                     <button
                       type="button"
                       onClick={() => onOpenExistingByTitle(item.title)}
-                      className="min-h-[40px] w-full rounded-xl bg-[#2B4B34]/12 dark:bg-[#3A6B49]/25 text-[#1E3B26] dark:text-[#AEE2BC] text-xs font-bold flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity"
+                      className="min-h-[42px] w-full rounded-xl bg-[var(--status-verified-soft)] text-[var(--status-verified)] text-xs font-bold flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
                     >
                       <BookOpen className="h-3.5 w-3.5" />
                       <span>موجود في مكتبتك — افتحه</span>
@@ -409,7 +514,7 @@ export function ExploreView({
                       type="button"
                       disabled={Boolean(downloadingId)}
                       onClick={() => void handleDownload(item)}
-                      className="min-h-[40px] w-full rounded-xl bg-[#EDE4D3] hover:bg-[#9A5B25] hover:text-[#FAF4EA] dark:bg-[#27221D] dark:hover:bg-[#C98A4B] dark:hover:text-[#141210] text-[#241C16] dark:text-[#DFD6C7] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
+                      className="min-h-[42px] w-full rounded-xl bg-[var(--surface-subtle)] hover:bg-[var(--accent-primary)] hover:text-[var(--accent-on)] text-[var(--ink-primary)] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer"
                     >
                       {isDownloading ? (
                         <>
@@ -425,28 +530,42 @@ export function ExploreView({
                     </button>
                   )}
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>
       )}
 
-      {/* Local Import Card (Fixed RTL BiDi parentheses & clean layout) */}
-      <section className="rounded-2xl bg-[#EDE4D3] dark:bg-[#1E1B18] border border-[#DDD1BC] dark:border-[#2E2924] p-5">
+      {/* Quiet Archival Local Import Band (Supports Drag & Drop + Mobile File Picker) */}
+      <section
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragActive(true);
+        }}
+        onDragLeave={() => setDragActive(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragActive(false);
+          const dropped = e.dataTransfer.files?.[0];
+          if (dropped) void handleFileChange(dropped);
+        }}
+        className={`rounded-3xl border border-dashed p-5 sm:p-6 transition-colors ${
+          dragActive
+            ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]'
+            : 'border-[var(--border-strong)] bg-[var(--surface-subtle)]/75'
+        }`}
+      >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <h2 className="text-base font-bold text-[#241C16] dark:text-[#F4ECE0] flex flex-wrap items-center gap-1.5">
-              <FileText className="h-4 w-4 text-[#9A5B25] dark:text-[#D59656] shrink-0" />
-              <span>استيراد كتاب من الهاتف</span>
-              <span
-                dir="ltr"
-                className="text-xs font-semibold text-[#6C5D4E] dark:text-[#A99C8B]"
-              >
+            <h2 className="text-base font-bold text-[var(--ink-primary)] flex flex-wrap items-center gap-2">
+              <FileText className="h-4 w-4 text-[var(--accent-primary)] shrink-0" />
+              <span>استيراد كتاب من الهاتف أو الحاسوب</span>
+              <span dir="ltr" className="text-xs font-semibold text-[var(--ink-muted)]">
                 (EPUB · PDF · TXT)
               </span>
             </h2>
-            <p className="text-xs text-[#6C5D4E] dark:text-[#9E9282]">
-              يُفك ضغط الكتاب محلياً ويُحفظ داخل جهازك بالكامل مع تتبع الصفحة الأخيرة وتقليب الصفحات الواقعي.
+            <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+              اسحب الملف هنا أو اختره من جهازك ليُحفظ بالكامل بدون إنترنت مع تتبع الصفحة الأخيرة وتقليب الصفحات الواقعي.
             </p>
           </div>
 
@@ -455,7 +574,7 @@ export function ExploreView({
               value={targetShelf}
               onChange={(e) => setTargetShelf(e.target.value)}
               aria-label="اختر الرف"
-              className="min-h-[44px] rounded-xl border border-[#CFC0A8] dark:border-[#3A332C] bg-[#FAF6EE] dark:bg-[#141210] px-3 text-xs font-medium text-[#241C16] dark:text-[#DFD6C7]"
+              className="min-h-[44px] rounded-xl border border-[var(--border-strong)] bg-[var(--surface-elevated)] px-3 text-xs font-semibold text-[var(--ink-primary)] cursor-pointer"
             >
               {shelves.map((s) => (
                 <option key={s} value={s}>
@@ -464,7 +583,7 @@ export function ExploreView({
               ))}
             </select>
 
-            <label className="min-h-[44px] px-5 rounded-xl bg-[#241C16] hover:bg-[#382C23] dark:bg-[#DFD6C7] dark:hover:bg-[#EFE7DA] text-[#F6F0E4] dark:text-[#141210] text-sm font-bold inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap">
+            <label className="min-h-[44px] px-5 rounded-xl bg-[var(--ink-primary)] hover:opacity-92 text-[var(--surface-canvas)] text-sm font-bold inline-flex items-center gap-2 cursor-pointer transition-opacity whitespace-nowrap">
               {importingFile ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (

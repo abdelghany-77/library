@@ -15,6 +15,8 @@ import {
   Volume2,
   VolumeX,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import type {
   Book,
@@ -33,6 +35,7 @@ import {
 } from '../services/pagination';
 import {playPaperTurnSound} from '../utils/paperSound';
 import {saveLastPageSyncMirror} from '../services/storage';
+import {hasBrokenArabicPdfTypography, PDFJS_DOC_OPTIONS} from '../services/bookParser';
 import {PdfPageCanvas} from './PdfPageCanvas';
 
 interface BookReaderProps {
@@ -124,9 +127,14 @@ export function BookReader({
   const pageBoxRef = useRef<HTMLDivElement | null>(null);
   const [boxSize, setBoxSize] = useState({width: 420, height: 640});
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
+  const [pdfZoom, setPdfZoom] = useState(1);
   const [isDesktopWide, setIsDesktopWide] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 960 : false,
   );
+
+  useEffect(() => {
+    setPdfZoom(1);
+  }, [book.id]);
 
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 960px)');
@@ -161,11 +169,36 @@ export function BookReader({
     let loadingTask: ReturnType<typeof pdfjsLib.getDocument> | null = null;
     if (content.kind === 'pdf' && content.pdfData) {
       const copy = content.pdfData.slice(0);
-      loadingTask = pdfjsLib.getDocument({data: new Uint8Array(copy)});
+      loadingTask = pdfjsLib.getDocument({
+        data: new Uint8Array(copy),
+        ...PDFJS_DOC_OPTIONS,
+      });
       loadingTask.promise
-        .then((doc) => {
-          if (active) {
-            setPdfDoc(doc);
+        .then(async (doc) => {
+          if (!active) return;
+          setPdfDoc(doc);
+          // Silently detect if this already-saved PDF file itself has corrupted Calibre typography
+          if (book.language === 'ar' && doc.numPages >= 5) {
+            try {
+              const meta = await doc.getMetadata().catch(() => null);
+              const producer = String(
+                (meta?.info as Record<string, unknown> | undefined)?.Producer || '',
+              );
+              const samplePages = [Math.min(6, doc.numPages), Math.min(10, doc.numPages)];
+              let sample = '';
+              for (const pNum of samplePages) {
+                const pg = await doc.getPage(pNum);
+                const tc = await pg.getTextContent();
+                sample += tc.items.map((i) => ('str' in i ? i.str : '')).join('');
+              }
+              if (active && hasBrokenArabicPdfTypography(sample, producer)) {
+                setResumeToast(
+                  'ملاحظة: ملف PDF هذا به تقطّع حروف من مصدره الأصلي — يمكنك تحميل «نسخة سليمة» من تبويب استكشاف.',
+                );
+              }
+            } catch {
+              // optional diagnostic only
+            }
           }
         })
         .catch(() => {
@@ -489,6 +522,9 @@ export function BookReader({
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
 
+    // When a PDF page is zoomed in, let the user pan/scroll freely without flipping the page
+    if (content.kind === 'pdf' && pdfZoom > 1.02) return;
+
     if (!drag.dragging) {
       if (Math.abs(dx) < 12 || Math.abs(dy) > Math.abs(dx) * 1.25) return;
       // Determine physical page direction:
@@ -534,6 +570,11 @@ export function BookReader({
     if (drag.pointerId !== e.pointerId) return;
     dragRef.current.pointerId = null;
 
+    const totalMove = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
+    if (content.kind === 'pdf' && pdfZoom > 1.02 && totalMove > 10) {
+      return;
+    }
+
     if (drag.dragging && drag.direction) {
       const dir = drag.direction;
       const elapsed = Math.max(1, Date.now() - drag.startTime);
@@ -564,6 +605,10 @@ export function BookReader({
     const rect = pageBoxRef.current?.getBoundingClientRect();
     if (!rect) return;
     const relX = (e.clientX - rect.left) / rect.width;
+    if (content.kind === 'pdf' && pdfZoom > 1.02) {
+      setHudVisible((v) => !v);
+      return;
+    }
     if (relX < 0.24) {
       // Left edge tapped: Next for RTL Arabic, Prev for LTR English
       commitTurn(isRtl ? 'next' : 'prev');
@@ -685,9 +730,9 @@ export function BookReader({
         {/* Physical curved book spine gutter shadow */}
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-y-0 z-10 w-9 ${
-            spineSide === 'right' ? 'right-0' : 'left-0'
-          }`}
+          className={`pointer-events-none absolute inset-y-0 z-10 ${
+            content.kind === 'pdf' ? 'w-4' : 'w-9'
+          } ${spineSide === 'right' ? 'right-0' : 'left-0'}`}
           style={{
             background:
               spineSide === 'right'
@@ -709,7 +754,9 @@ export function BookReader({
 
         {/* Quiet Running Book Header */}
         <div
-          className={`relative z-10 flex items-center justify-between pt-3.5 pb-1.5 ${padXClass}`}
+          className={`relative z-10 flex items-center justify-between ${
+            content.kind === 'pdf' ? 'pt-2 pb-0.5 px-4' : `pt-3.5 pb-1.5 ${padXClass}`
+          }`}
           style={{color: palette.muted}}
         >
           <span className="text-[11px] truncate max-w-[68%]">
@@ -723,7 +770,14 @@ export function BookReader({
         {/* Page Body */}
         {content.kind === 'pdf' ? (
           <div className="relative z-10 flex-1 min-h-0">
-            <PdfPageCanvas pdfDoc={pdfDoc} pageNumber={clamped + 1} theme={settings.theme} />
+            <PdfPageCanvas
+              pdfDoc={pdfDoc}
+              pageNumber={clamped + 1}
+              theme={settings.theme}
+              paperBg={palette.paperBg}
+              inkColor={palette.ink}
+              zoom={pdfZoom}
+            />
           </div>
         ) : (
           <div
@@ -764,7 +818,9 @@ export function BookReader({
 
         {/* Classical Folio Page Number Footer (explicit LTR to prevent BiDi reversal) */}
         <div
-          className={`relative z-10 flex items-center justify-center pb-3.5 pt-1.5 text-xs tabular-nums ${padXClass}`}
+          className={`relative z-10 flex items-center justify-center text-xs tabular-nums ${
+            content.kind === 'pdf' ? 'pb-2 pt-0.5 px-4' : `pb-3.5 pt-1.5 ${padXClass}`
+          }`}
           style={{color: palette.muted}}
         >
           <span dir="ltr">
@@ -1177,7 +1233,38 @@ export function BookReader({
               السابقة
             </button>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              {content.kind === 'pdf' && (
+                <div className="flex items-center rounded-xl bg-black/5 dark:bg-white/10 px-1">
+                  <button
+                    type="button"
+                    onClick={() => setPdfZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))))}
+                    disabled={pdfZoom <= 1}
+                    aria-label="تصغير الصفحة"
+                    className="min-h-[38px] min-w-[34px] flex items-center justify-center rounded-lg hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35 transition-colors"
+                  >
+                    <ZoomOut className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPdfZoom(1)}
+                    aria-label="إعادة التكبير للوضع الافتراضي"
+                    className="min-h-[38px] px-1.5 text-[11px] font-bold tabular-nums"
+                  >
+                    {Math.round(pdfZoom * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPdfZoom((z) => Math.min(2, Number((z + 0.25).toFixed(2))))}
+                    disabled={pdfZoom >= 2}
+                    aria-label="تكبير الصفحة"
+                    className="min-h-[38px] min-w-[34px] flex items-center justify-center rounded-lg hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35 transition-colors"
+                  >
+                    <ZoomIn className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={() => onUpdateSettings({soundEnabled: !settings.soundEnabled})}
@@ -1194,10 +1281,10 @@ export function BookReader({
               <button
                 type="button"
                 onClick={() => setShowSettingsSheet(true)}
-                className="min-h-[40px] px-4 rounded-xl bg-[#9A5B25] text-[#FAF4EA] text-xs font-bold flex items-center gap-1.5 hover:opacity-90 transition-opacity whitespace-nowrap"
+                className="min-h-[40px] px-3.5 rounded-xl bg-[#9A5B25] text-[#FAF4EA] text-xs font-bold flex items-center gap-1.5 hover:opacity-90 transition-opacity whitespace-nowrap"
               >
                 <Settings2 className="h-4 w-4" />
-                <span>الخط والوضع الليلي</span>
+                <span>{content.kind === 'pdf' ? 'المظهر والليلي' : 'الخط والوضع الليلي'}</span>
               </button>
             </div>
 
